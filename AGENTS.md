@@ -10,7 +10,7 @@ A route starts in the contract and `store.Store`; here it needs a `wire` transac
 
 **This repo implements first.** Write the method against the unmerged api with `go mod edit -replace github.com/metacensus/api=<your api checkout>`, locally, and merge it here; a method `store.Store` does not declare yet is harmless. Then api adds it to `Store`, and its **service-api-chain api-check** builds this repo's `main` against the api pull request and runs `make api-check` ([metacensus/api#92](https://github.com/metacensus/api/issues/92)). Keep `api-check` to what an api change can break here.
 
-**Pull requests here run against api's `main` too** (**Against api's main**), so neither `main` breaks the other. Both repos merge only through a merge queue ("Merge when ready"), with no bypass.
+**Pull requests here run against api's `main` too** (**Against api's main**), so neither `main` breaks the other. Both repos merge only through a merge queue ("Merge when ready"); only organization owners can bypass it.
 
 ## Rules below the seam
 
