@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/hyperledger/fabric-admin-sdk/pkg/channel"
 	"github.com/hyperledger/fabric-config/configtx"
@@ -29,7 +30,11 @@ func (f *Fab) Provisioner(name, pkgID string) channels.Provision {
 		if err := f.createChannel(ctx, ch); err != nil && !already(err, "existing channel") {
 			return fmt.Errorf("create %s: %w", ch, err)
 		}
-		block, err := f.genesisBlock(ctx, ch)
+		var block *cb.Block
+		err := untilReady(ctx, "NOT_FOUND", func() (err error) {
+			block, err = f.genesisBlock(ctx, ch)
+			return err
+		})
 		if err != nil {
 			return fmt.Errorf("fetch %s's genesis block: %w", ch, err)
 		}
@@ -98,3 +103,21 @@ func (f *Fab) genesisBlock(ctx context.Context, name string) (*cb.Block, error) 
 
 // already reports whether err is Fabric refusing work that is already done.
 func already(err error, mark string) bool { return strings.Contains(err.Error(), mark) }
+
+// untilReady retries op while Fabric answers with mark, for at most a minute:
+// Microfab logs that it started before its peer serves Endorser, and the
+// orderer accepts a channel before it has cut the channel's block 0.
+func untilReady(ctx context.Context, mark string, op func() error) error {
+	deadline := time.Now().Add(time.Minute)
+	for {
+		err := op()
+		if err == nil || !strings.Contains(err.Error(), mark) || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}

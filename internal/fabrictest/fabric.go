@@ -233,7 +233,11 @@ func Pack(label, address string) (pkg []byte, pkgID string, err error) {
 }
 
 func (f *Fab) Define(ctx context.Context, name string, pkg []byte, pkgID string) error {
-	if _, err := fabcc.NewPeer(f.peer, f.admin).Install(ctx, bytes.NewReader(pkg)); err != nil {
+	install := func() error {
+		_, err := fabcc.NewPeer(f.peer, f.admin).Install(ctx, bytes.NewReader(pkg))
+		return err
+	}
+	if err := untilReady(ctx, "Unimplemented", install); err != nil {
 		return fmt.Errorf("install: %w", err)
 	}
 	for _, ch := range channels.Fixed {
