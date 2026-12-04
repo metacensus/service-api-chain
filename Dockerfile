@@ -11,7 +11,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/...
 
 # No ca-certificates: it makes no outbound call.
-FROM alpine:3.23 AS chaincode
+FROM alpine:3.24 AS chaincode
 COPY --from=builder /out/chaincode /app/chaincode
 USER nobody
 EXPOSE 9999
@@ -19,7 +19,7 @@ EXPOSE 9999
 ENTRYPOINT ["/app/chaincode"]
 
 # No ca-certificates: the peer is verified against FABRIC_PEER_TLS_CA alone.
-FROM alpine:3.23 AS service
+FROM alpine:3.24 AS service
 ENV PORT=3001
 COPY --from=builder /out/service /app/service
 USER nobody
