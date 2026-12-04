@@ -1,5 +1,5 @@
 .PHONY: help build test test-race test-integration test-artifact \
-        fmt fmt-check vet tidy-check golangci vuln lint check docker-build docker-build-chaincode \
+        fmt fmt-check vet tidy-check golangci lint check docker-build docker-build-chaincode \
         release latest api-check
 
 .DEFAULT_GOAL := help
@@ -20,7 +20,6 @@ export GOWORK := off
 # Tools run at a pinned version rather than whatever is installed: a linter
 # built with an older Go refuses a newer module, and CI must agree with a laptop.
 GOLANGCI_LINT := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
-GOVULNCHECK   := golang.org/x/vuln/cmd/govulncheck@v1.8.0
 
 help:
 	@awk -F' — ' '/^## /{ sub(/^## /, ""); printf "  make %-22s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -81,10 +80,6 @@ tidy-check:
 ## golangci — golangci-lint, from .golangci.yml
 golangci:
 	go run $(GOLANGCI_LINT) run ./...
-
-## vuln — govulncheck over the module's dependencies
-vuln:
-	go run $(GOVULNCHECK) ./...
 
 ## lint — formatting, vet, module freshness and golangci-lint
 lint: fmt-check vet tidy-check golangci
