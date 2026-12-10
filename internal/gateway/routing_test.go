@@ -62,6 +62,27 @@ func TestRouting(t *testing.T) {
 	}
 }
 
+func TestRouting_ListMemberVotes(t *testing.T) {
+	t.Run("success - evaluates the topic and caller on the topic channel", func(t *testing.T) {
+		f := &fakeContract{out: mustList(t, []*v1.VoteSigned{vote})}
+		n := &fakeNetwork{contracts: map[string]*fakeContract{topicChannel: f}}
+		got, err := newStore(n.contract, nil).ListMemberVotes(t.Context(), topicID, "u1")
+		if err != nil || len(got) != 1 || got[0].GetContent().GetUserId() != "u1" {
+			t.Fatalf("got (%v, %v), want the caller's vote", got, err)
+		}
+		assertCall(t, f, false, wire.ListMemberVotes, wire.EncodeStrings(topicID, "u1"))
+	})
+
+	t.Run("error - a provisioned channel without a topic is NotFound", func(t *testing.T) {
+		n := newNetwork()
+		if err := n.create(t.Context(), topicChannel); err != nil {
+			t.Fatal(err)
+		}
+		_, err := newStore(n.contract, nil).ListMemberVotes(t.Context(), topicID, "u1")
+		assertKind(t, err, store.NotFound)
+	})
+}
+
 func TestRouting_CreateTopic(t *testing.T) {
 	t.Run("success - the channel is provisioned, then the record written on the topics channel", func(t *testing.T) {
 		n := &fakeNetwork{}

@@ -240,6 +240,26 @@ func TestLedger_BackendFailures(t *testing.T) {
 	}
 }
 
+func TestLedger_ListMemberVotesInKeyOrder(t *testing.T) {
+	w := newWorld(t)
+	ada, bob := newPerson(t, "ada"), newPerson(t, "bob")
+	topicID := store.NewID(store.TopicID)
+	w.put("topic", canonical(t, ada.topic(t, topicID)), topicID)
+	first := ada.vote(t, topicID, "p1", v1.Vote_For)
+	last := ada.vote(t, topicID, "p3", v1.Vote_Abstain)
+	for _, v := range []*v1.VoteSigned{last, bob.vote(t, topicID, "p2", v1.Vote_Against), first} {
+		w.put("vote", canonical(t, v), topicID, v.GetContent().GetPropId(), v.GetContent().GetUserId())
+	}
+
+	tx := w.state.Begin()
+	got, err := ledger.New(tx, ledger.Local(tx), policy).ListMemberVotes(ctx, topicID, ada.user.GetId())
+	if err != nil || len(got) != 2 {
+		t.Fatalf("got (%v, %v), want two votes", got, err)
+	}
+	assertRaw(t, canonical(t, got[0]), string(canonical(t, first)))
+	assertRaw(t, canonical(t, got[1]), string(canonical(t, last)))
+}
+
 func assertRaw(t *testing.T, got []byte, want string) {
 	t.Helper()
 	if !bytes.Equal(got, []byte(want)) {
