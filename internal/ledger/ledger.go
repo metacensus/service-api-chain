@@ -118,7 +118,7 @@ type ledger struct {
 	policy   signing.Policy
 }
 
-func New(kv KV, registry Registry, policy signing.Policy) store.Store {
+func New(kv KV, registry Registry, policy signing.Policy) *ledger {
 	return &ledger{kv: kv, registry: registry, policy: policy}
 }
 
@@ -200,6 +200,10 @@ func newOf[M proto.Message]() M {
 }
 
 func list[M proto.Message](l *ledger, o op, objectType string, attrs ...string) ([]M, error) {
+	return listWhere[M](l, o, nil, objectType, attrs...)
+}
+
+func listWhere[M proto.Message](l *ledger, o op, keep func(M) bool, objectType string, attrs ...string) ([]M, error) {
 	if _, err := l.key(o, objectType, attrs...); err != nil {
 		return nil, err
 	}
@@ -216,7 +220,9 @@ func list[M proto.Message](l *ledger, o op, objectType string, attrs ...string) 
 		if err := decode(b, m); err != nil {
 			return nil, o.wrap(err)
 		}
-		out = append(out, m)
+		if keep == nil || keep(m) {
+			out = append(out, m)
+		}
 	}
 	return out, nil
 }
@@ -422,6 +428,22 @@ func (l *ledger) SetVote(_ context.Context, callerID string, record *v1.VoteSign
 
 func (l *ledger) ListVotes(_ context.Context, topicID, propID string) ([]*v1.VoteSigned, error) {
 	return list[*v1.VoteSigned](l, "ListVotes", voteType, topicID, propID)
+}
+
+func (l *ledger) ListMemberVotes(_ context.Context, topicID, callerID string) ([]*v1.VoteSigned, error) {
+	const o = op("ListMemberVotes")
+	// A channel can outlive a failed CreateTopic.
+	exists, err := l.registry.HasTopic(topicID)
+	if err != nil {
+		return nil, o.wrap(err)
+	}
+	if !exists {
+		return nil, o.kind(store.NotFound, nil)
+	}
+	// Vote keys put the prop before the voter, so only the topic is a prefix.
+	return listWhere(l, o, func(v *v1.VoteSigned) bool {
+		return v.GetContent().GetUserId() == callerID
+	}, voteType, topicID)
 }
 
 func (l *ledger) CreatePublication(_ context.Context, record *v1.Publication) error {

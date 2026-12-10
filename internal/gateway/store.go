@@ -31,7 +31,7 @@ func (i contractInvoker) Evaluate(ctx context.Context, name string, args [][]byt
 	return i.c.EvaluateWithContext(ctx, name, client.WithBytesArguments(args...))
 }
 
-func newStore(contract func(channel string) invoker, provision channels.Provision) store.Store {
+func newStore(contract func(channel string) invoker, provision channels.Provision) *chainStore {
 	return &chainStore{contract: contract, provision: provision}
 }
 
@@ -145,6 +145,10 @@ func (s *chainStore) ListPapers(ctx context.Context, topicID string) ([]*v1.Pape
 
 func (s *chainStore) ListVotes(ctx context.Context, topicID, propID string) ([]*v1.VoteSigned, error) {
 	return listRecords[*v1.VoteSigned](ctx, s, onTopic(topicID), wire.ListVotes, topicID, propID)
+}
+
+func (s *chainStore) ListMemberVotes(ctx context.Context, topicID, callerID string) ([]*v1.VoteSigned, error) {
+	return listRecords[*v1.VoteSigned](ctx, s, onTopic(topicID), wire.ListMemberVotes, topicID, callerID)
 }
 
 // target is an op's channel. A topic's channel that cannot be resolved or is
