@@ -31,8 +31,10 @@ const (
 	CreateProp  = "CreateProp"
 	GetProp     = "GetProp"
 	ListProps   = "ListProps"
-	SetVote     = "SetVote"
-	ListVotes   = "ListVotes"
+
+	SetVote         = "SetVote"
+	ListVotes       = "ListVotes"
+	ListMemberVotes = "ListMemberVotes"
 
 	CreatePublication = "CreatePublication"
 	GetPublication    = "GetPublication"
