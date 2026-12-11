@@ -1,6 +1,6 @@
 module github.com/metacensus/service-api-chain
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/hyperledger/fabric-admin-sdk v0.2.1
