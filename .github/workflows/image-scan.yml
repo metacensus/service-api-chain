@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [service-api-chain, service-api-chain-chaincode]
+        image: [service-api-chain]
     permissions:
       packages: read
       id-token: write

@@ -45,7 +45,7 @@ The chaincode:
 
 ## Releasing
 
-`make release TYPE=patch|minor|major` tags and pushes; the tag publishes `docker.io/metacensus/service-api-chain` and `service-api-chain-chaincode`. It logs in through the `github-service-api-chain` OIDC connection in the Docker organization, so no secret is stored. It refuses while `go.mod` requires an unreleased `github.com/metacensus/library-api`. Each api release opens a `deps/library-api-vX.Y.Z` pull request here that merges itself once CI passes ([metacensus/library-api#97](https://github.com/metacensus/library-api/issues/97)); one that fails CI waits for a person.
+`make release TYPE=patch|minor|major` tags and pushes; the tag publishes `docker.io/metacensus/service-api-chain` (the chaincode image is tested in CI, not published). It logs in through the `github-service-api-chain` OIDC connection in the Docker organization, so no secret is stored. It refuses while `go.mod` requires an unreleased `github.com/metacensus/library-api`. Each api release opens a `deps/library-api-vX.Y.Z` pull request here that merges itself once CI passes ([metacensus/library-api#97](https://github.com/metacensus/library-api/issues/97)); one that fails CI waits for a person.
 
 ## License
 
