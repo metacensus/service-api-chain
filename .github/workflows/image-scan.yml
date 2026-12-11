@@ -17,6 +17,6 @@ jobs:
     permissions:
       packages: read
       id-token: write
-    uses: metacensus/skills/.github/workflows/image-scan.yml@63e3639caeb3edec05547be9c8844390fdce3c9b # main
+    uses: metacensus/skills/.github/workflows/image-scan.yml@cfa3d46c0705923148b37ba90dc8a9d74340de33 # main
     with:
       image: docker.io/metacensus/${{ matrix.image }}:latest
