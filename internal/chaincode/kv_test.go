@@ -8,7 +8,7 @@ import (
 	"github.com/hyperledger/fabric-protos-go-apiv2/ledger/queryresult"
 	"github.com/hyperledger/fabric-protos-go-apiv2/peer"
 
-	v1 "github.com/metacensus/api/go/metacensus/v1"
+	v1 "github.com/metacensus/library-api/go/metacensus/v1"
 	"github.com/metacensus/service-api-chain/internal/chaincode"
 	"github.com/metacensus/service-api-chain/internal/wire"
 )
