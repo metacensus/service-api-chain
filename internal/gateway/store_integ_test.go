@@ -4,6 +4,7 @@ package gateway_test
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net"
 	"os"
@@ -15,6 +16,8 @@ import (
 	"github.com/hyperledger/fabric-chaincode-go/v2/shim"
 	pb "github.com/hyperledger/fabric-protos-go-apiv2/peer"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
 	"github.com/metacensus/library-api/go/signing"
@@ -159,4 +162,125 @@ func TestStore_Conflict(t *testing.T) {
 	if conflicted == 0 {
 		t.Errorf("no contender lost to a commit-time conflict; every loser saw the email already taken: %v", errs)
 	}
+}
+
+// topicReads is what store.Store declares of the topic reads once the contract
+// does; until then the store Connect returns is asserted to it.
+type topicReads interface {
+	ListTopicVotes(ctx context.Context, topicID, userID string) ([]*v1.VoteSigned, error)
+	ListMembers(ctx context.Context, topicID string) ([]*v1.Member, error)
+	GetMember(ctx context.Context, topicID, userID string) (*v1.Member, error)
+	ListMemberTopics(ctx context.Context, userID string) ([]*v1.TopicSigned, error)
+}
+
+// ListTopicVotes pages through the topic's votes a hundred at a time: a topic
+// with exactly one page ends on an empty page, and one more vote on a short
+// last page. ListMemberTopics and the member reads take the topic's author
+// from the users channel, as a peer does.
+func TestStore_TopicReads(t *testing.T) {
+	reads, ok := perTopic.(topicReads)
+	if !ok {
+		t.Fatalf("%T does not implement the topic reads", perTopic)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+
+	enrol := func(email string) (fabrictest.Person, string) {
+		p := fabrictest.NewPerson(t)
+		u := p.User(t, storetest.Origin, store.NewID(store.UserID), fabrictest.Unique(email)+"@"+storetest.RPID)
+		if err := perTopic.EnrollUser(ctx, u, p.PublicKey, "opaque-hash"); err != nil {
+			t.Fatalf("enrol: %v", err)
+		}
+		return p, u.GetId()
+	}
+	ada, adaID := enrol("ada")
+	_, bobID := enrol("bob")
+
+	topicContent := &v1.Topic{Name: "Elections", Description: "voting reform"}
+	interp, sig := ada.Sign(t, storetest.Origin, topicContent)
+	topic := &v1.TopicSigned{Id: store.NewID(store.TopicID), Recorded: timestamppb.Now(), Content: topicContent, Interpretation: interp, UserSignature: sig}
+	if err := perTopic.CreateTopic(ctx, adaID, topic); err != nil {
+		t.Fatalf("CreateTopic: %v", err)
+	}
+
+	vote := func(i int) error {
+		propContent := &v1.Prop{TopicId: topic.GetId(), Type: v1.Prop_Statement, Description: fmt.Sprintf("prop %d", i)}
+		interp, sig := ada.Sign(t, storetest.Origin, propContent)
+		prop := &v1.PropSigned{Id: store.NewID(store.PropID), Content: propContent, Interpretation: interp, UserSignature: sig}
+		if err := perTopic.CreateProp(ctx, adaID, prop); err != nil {
+			return err
+		}
+		voteContent := &v1.Vote{TopicId: topic.GetId(), PropId: prop.GetId(), UserId: adaID, Position: v1.Vote_For}
+		interp, sig = ada.Sign(t, storetest.Origin, voteContent)
+		return perTopic.SetVote(ctx, adaID, &v1.VoteSigned{Content: voteContent, Interpretation: interp, UserSignature: sig})
+	}
+	addVotes := func(from, to int) {
+		var wg sync.WaitGroup
+		errs := make([]error, to-from)
+		for i := range errs {
+			wg.Go(func() { errs[i] = vote(from + i) })
+		}
+		wg.Wait()
+		for _, err := range errs {
+			if err != nil {
+				t.Fatalf("vote: %v", err)
+			}
+		}
+	}
+	check := func(t *testing.T, want int) {
+		t.Helper()
+		all, err := reads.ListTopicVotes(ctx, topic.GetId(), "")
+		if err != nil || len(all) != want {
+			t.Fatalf("every vote: got %d (%v), want %d", len(all), err, want)
+		}
+		mine, err := reads.ListTopicVotes(ctx, topic.GetId(), adaID)
+		if err != nil || len(mine) != want {
+			t.Fatalf("ada's votes: got %d (%v), want %d", len(mine), err, want)
+		}
+		none, err := reads.ListTopicVotes(ctx, topic.GetId(), bobID)
+		if err != nil || len(none) != 0 {
+			t.Fatalf("bob's votes: got %d (%v), want none", len(none), err)
+		}
+	}
+
+	t.Run("success - a hundred votes fill one page and the next is empty", func(t *testing.T) {
+		addVotes(0, 100)
+		check(t, 100)
+	})
+	t.Run("success - a hundred and one votes end on a short page", func(t *testing.T) {
+		addVotes(100, 101)
+		check(t, 101)
+	})
+	t.Run("error - a topic with no channel is NotFound", func(t *testing.T) {
+		_, err := reads.ListTopicVotes(ctx, store.NewID(store.TopicID), "")
+		if store.KindOf(err) != store.NotFound {
+			t.Errorf("Kind = %q, want NotFound: %v", store.KindOf(err), err)
+		}
+	})
+	t.Run("success - the author is the topic's member", func(t *testing.T) {
+		got, err := reads.ListMembers(ctx, topic.GetId())
+		if err != nil || len(got) != 1 || got[0].GetId() != adaID || !proto.Equal(got[0].GetJoined(), topic.GetRecorded()) {
+			t.Fatalf("ListMembers: got (%v, %v), want ada joined %v", got, err, topic.GetRecorded())
+		}
+		if _, err := reads.GetMember(ctx, topic.GetId(), adaID); err != nil {
+			t.Errorf("GetMember of the author: %v", err)
+		}
+		if _, err := reads.GetMember(ctx, topic.GetId(), bobID); store.KindOf(err) != store.NotFound {
+			t.Errorf("GetMember of a stranger: Kind = %q, want NotFound: %v", store.KindOf(err), err)
+		}
+	})
+	t.Run("success - ListMemberTopics holds the author's topic, and none for a stranger", func(t *testing.T) {
+		got, err := reads.ListMemberTopics(ctx, adaID)
+		found := false
+		for _, tp := range got {
+			found = found || tp.GetId() == topic.GetId()
+		}
+		if err != nil || !found {
+			t.Fatalf("ada: got (%v, %v), want her topic among them", got, err)
+		}
+		got, err = reads.ListMemberTopics(ctx, bobID)
+		if err != nil || len(got) != 0 {
+			t.Fatalf("bob: got (%v, %v), want none", got, err)
+		}
+	})
 }

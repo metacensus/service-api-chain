@@ -147,8 +147,23 @@ func (s *chainStore) ListVotes(ctx context.Context, topicID, propID string) ([]*
 	return listRecords[*v1.VoteSigned](ctx, s, onTopic(topicID), wire.ListVotes, topicID, propID)
 }
 
-func (s *chainStore) ListMemberVotes(ctx context.Context, topicID, callerID string) ([]*v1.VoteSigned, error) {
-	return listRecords[*v1.VoteSigned](ctx, s, onTopic(topicID), wire.ListMemberVotes, topicID, callerID)
+func (s *chainStore) ListTopicVotes(ctx context.Context, topicID, userID string) ([]*v1.VoteSigned, error) {
+	return listRecords[*v1.VoteSigned](ctx, s, onTopic(topicID), wire.ListTopicVotes, topicID, userID)
+}
+
+// The member reads run on metacensus.topics: a member is derived from the
+// topic's record, which that channel holds.
+
+func (s *chainStore) ListMembers(ctx context.Context, topicID string) ([]*v1.Member, error) {
+	return listRecords[*v1.Member](ctx, s, on(channels.Topics), wire.ListMembers, topicID)
+}
+
+func (s *chainStore) GetMember(ctx context.Context, topicID, userID string) (*v1.Member, error) {
+	return getRecord[*v1.Member](ctx, s, on(channels.Topics), wire.GetMember, topicID, userID)
+}
+
+func (s *chainStore) ListMemberTopics(ctx context.Context, userID string) ([]*v1.TopicSigned, error) {
+	return listRecords[*v1.TopicSigned](ctx, s, on(channels.Topics), wire.ListMemberTopics, userID)
 }
 
 // target is an op's channel. A topic's channel that cannot be resolved or is

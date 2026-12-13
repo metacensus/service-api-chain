@@ -8,6 +8,7 @@ import (
 
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
 	"github.com/metacensus/library-api/go/store"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/metacensus/service-api-chain/internal/ledger"
 	"github.com/metacensus/service-api-chain/internal/ledger/memkv"
@@ -240,24 +241,124 @@ func TestLedger_BackendFailures(t *testing.T) {
 	}
 }
 
-func TestLedger_ListMemberVotesInKeyOrder(t *testing.T) {
+func TestLedger_ListTopicVotes(t *testing.T) {
 	w := newWorld(t)
 	ada, bob := newPerson(t, "ada"), newPerson(t, "bob")
 	topicID := store.NewID(store.TopicID)
 	w.put("topic", canonical(t, ada.topic(t, topicID)), topicID)
 	first := ada.vote(t, topicID, "p1", v1.Vote_For)
 	last := ada.vote(t, topicID, "p3", v1.Vote_Abstain)
-	for _, v := range []*v1.VoteSigned{last, bob.vote(t, topicID, "p2", v1.Vote_Against), first} {
+	middle := bob.vote(t, topicID, "p2", v1.Vote_Against)
+	for _, v := range []*v1.VoteSigned{last, middle, first} {
 		w.put("vote", canonical(t, v), topicID, v.GetContent().GetPropId(), v.GetContent().GetUserId())
 	}
 
-	tx := w.state.Begin()
-	got, err := ledger.New(tx, ledger.Local(tx), policy).ListMemberVotes(ctx, topicID, ada.user.GetId())
-	if err != nil || len(got) != 2 {
-		t.Fatalf("got (%v, %v), want two votes", got, err)
+	tests := []struct {
+		name   string
+		userID string
+		want   []*v1.VoteSigned
+	}{
+		{"success - a user's votes in key order", ada.user.GetId(), []*v1.VoteSigned{first, last}},
+		{"success - every vote in key order when no user is named", "", []*v1.VoteSigned{first, middle, last}},
+		{"success - a user with no votes", store.NewID(store.UserID), nil},
 	}
-	assertRaw(t, canonical(t, got[0]), string(canonical(t, first)))
-	assertRaw(t, canonical(t, got[1]), string(canonical(t, last)))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tx := w.state.Begin()
+			got, err := ledger.New(tx, ledger.Local(tx), policy).ListTopicVotes(ctx, topicID, tt.userID)
+			if err != nil || len(got) != len(tt.want) {
+				t.Fatalf("got (%v, %v), want %d votes", got, err, len(tt.want))
+			}
+			for i := range got {
+				assertRaw(t, canonical(t, got[i]), string(canonical(t, tt.want[i])))
+			}
+		})
+	}
+
+	t.Run("error - an unknown topic is NotFound", func(t *testing.T) {
+		tx := w.state.Begin()
+		_, err := ledger.New(tx, ledger.Local(tx), policy).ListTopicVotes(ctx, store.NewID(store.TopicID), "")
+		assertKind(t, err, store.NotFound)
+	})
+}
+
+// members is what store.Store will declare of membership.
+type members interface {
+	ListMembers(context.Context, string) ([]*v1.Member, error)
+	GetMember(context.Context, string, string) (*v1.Member, error)
+	ListMemberTopics(context.Context, string) ([]*v1.TopicSigned, error)
+}
+
+func (w *world) members() members {
+	tx := w.state.Begin()
+	return ledger.New(tx, ledger.Local(tx), policy)
+}
+
+func TestLedger_Members(t *testing.T) {
+	w := newWorld(t)
+	ada, bob := newPerson(t, "ada"), newPerson(t, "bob")
+	w.enroll(ada)
+	w.enroll(bob)
+	adas, adas2, bobs := store.NewID(store.TopicID), store.NewID(store.TopicID), store.NewID(store.TopicID)
+	adaTopic, adaTopic2 := w.topic(ada, adas), w.topic(ada, adas2)
+	bobTopic := w.topic(bob, bobs)
+
+	t.Run("success - a topic's author is its only member, joined when it was recorded", func(t *testing.T) {
+		got, err := w.members().ListMembers(ctx, adas)
+		want := &v1.Member{Id: ada.user.GetId(), Joined: adaTopic.GetRecorded()}
+		if err != nil || len(got) != 1 || !proto.Equal(got[0], want) {
+			t.Fatalf("got (%v, %v), want [%v]", got, err, want)
+		}
+	})
+	t.Run("success - GetMember of the author", func(t *testing.T) {
+		got, err := w.members().GetMember(ctx, bobs, bob.user.GetId())
+		want := &v1.Member{Id: bob.user.GetId(), Joined: bobTopic.GetRecorded()}
+		if err != nil || !proto.Equal(got, want) {
+			t.Fatalf("got (%v, %v), want %v", got, err, want)
+		}
+	})
+	t.Run("error - GetMember of a user who is not a member is NotFound", func(t *testing.T) {
+		_, err := w.members().GetMember(ctx, adas, bob.user.GetId())
+		assertKind(t, err, store.NotFound)
+	})
+	t.Run("error - an unknown topic is NotFound", func(t *testing.T) {
+		unknown := store.NewID(store.TopicID)
+		_, err := w.members().ListMembers(ctx, unknown)
+		assertKind(t, err, store.NotFound)
+		_, err = w.members().GetMember(ctx, unknown, ada.user.GetId())
+		assertKind(t, err, store.NotFound)
+	})
+	t.Run("success - ListMemberTopics holds the topics a user is a member of, in key order", func(t *testing.T) {
+		got, err := w.members().ListMemberTopics(ctx, ada.user.GetId())
+		want := []*v1.TopicSigned{adaTopic, adaTopic2}
+		if adas > adas2 {
+			want = []*v1.TopicSigned{adaTopic2, adaTopic}
+		}
+		if err != nil || len(got) != 2 || !proto.Equal(got[0], want[0]) || !proto.Equal(got[1], want[1]) {
+			t.Fatalf("got (%v, %v), want %v", got, err, want)
+		}
+	})
+	t.Run("success - ListMemberTopics is empty for a user in no topic, or none named", func(t *testing.T) {
+		for _, id := range []string{store.NewID(store.UserID), ""} {
+			got, err := w.members().ListMemberTopics(ctx, id)
+			if err != nil || len(got) != 0 {
+				t.Errorf("ListMemberTopics(%q) = (%v, %v), want none", id, got, err)
+			}
+		}
+	})
+	t.Run("error - a topic signed by a key no user owns has no derivable member", func(t *testing.T) {
+		orphans := newWorld(t)
+		orphan := store.NewID(store.TopicID)
+		orphans.put("topic", canonical(t, newPerson(t, "eve").topic(t, orphan)), orphan)
+		_, err := orphans.members().ListMembers(ctx, orphan)
+		if err == nil || store.KindOf(err) != "" {
+			t.Errorf("ListMembers: want an error without a Kind, got %v", err)
+		}
+		_, err = orphans.members().ListMemberTopics(ctx, ada.user.GetId())
+		if err == nil || store.KindOf(err) != "" {
+			t.Errorf("ListMemberTopics: want an error without a Kind, got %v", err)
+		}
+	})
 }
 
 func assertRaw(t *testing.T, got []byte, want string) {

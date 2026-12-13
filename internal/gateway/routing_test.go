@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 
 	"google.golang.org/grpc/codes"
@@ -62,25 +63,59 @@ func TestRouting(t *testing.T) {
 	}
 }
 
-func TestRouting_ListMemberVotes(t *testing.T) {
-	t.Run("success - evaluates the topic and caller on the topic channel", func(t *testing.T) {
-		f := &fakeContract{out: mustList(t, []*v1.VoteSigned{vote})}
-		n := &fakeNetwork{contracts: map[string]*fakeContract{topicChannel: f}}
-		got, err := newStore(n.contract, nil).ListMemberVotes(t.Context(), topicID, "u1")
-		if err != nil || len(got) != 1 || got[0].GetContent().GetUserId() != "u1" {
-			t.Fatalf("got (%v, %v), want the caller's vote", got, err)
-		}
-		assertCall(t, f, false, wire.ListMemberVotes, wire.EncodeStrings(topicID, "u1"))
-	})
+func TestRouting_ListTopicVotes(t *testing.T) {
+	for _, userID := range []string{"u1", ""} {
+		t.Run("success - evaluates the topic and user "+strconv.Quote(userID)+" on the topic channel", func(t *testing.T) {
+			f := &fakeContract{out: mustList(t, []*v1.VoteSigned{vote})}
+			n := &fakeNetwork{contracts: map[string]*fakeContract{topicChannel: f}}
+			got, err := newStore(n.contract, nil).ListTopicVotes(t.Context(), topicID, userID)
+			if err != nil || len(got) != 1 {
+				t.Fatalf("got (%v, %v), want the vote", got, err)
+			}
+			assertCall(t, f, false, wire.ListTopicVotes, wire.EncodeStrings(topicID, userID))
+		})
+	}
 
 	t.Run("error - a provisioned channel without a topic is NotFound", func(t *testing.T) {
 		n := newNetwork()
 		if err := n.create(t.Context(), topicChannel); err != nil {
 			t.Fatal(err)
 		}
-		_, err := newStore(n.contract, nil).ListMemberVotes(t.Context(), topicID, "u1")
+		_, err := newStore(n.contract, nil).ListTopicVotes(t.Context(), topicID, "u1")
 		assertKind(t, err, store.NotFound)
 	})
+}
+
+// Membership is derived from the topic's record, which metacensus.topics holds.
+func TestRouting_Members(t *testing.T) {
+	member := &v1.Member{Id: "u1"}
+	tests := []struct {
+		name   string
+		out    []byte
+		call   func(s *chainStore) error
+		method string
+		args   [][]byte
+	}{
+		{name: "ListMembers", out: mustList(t, []*v1.Member{member}), method: wire.ListMembers, args: wire.EncodeStrings(topicID),
+			call: func(s *chainStore) error { _, err := s.ListMembers(t.Context(), topicID); return err }},
+		{name: "GetMember", out: mustRecord(t, member), method: wire.GetMember, args: wire.EncodeStrings(topicID, "u1"),
+			call: func(s *chainStore) error { _, err := s.GetMember(t.Context(), topicID, "u1"); return err }},
+		{name: "ListMemberTopics", out: mustList(t, []*v1.TopicSigned{topic}), method: wire.ListMemberTopics, args: wire.EncodeStrings("u1"),
+			call: func(s *chainStore) error { _, err := s.ListMemberTopics(t.Context(), "u1"); return err }},
+	}
+	for _, tt := range tests {
+		t.Run("success - "+tt.name+" on the topics channel", func(t *testing.T) {
+			f := &fakeContract{out: tt.out}
+			n := &fakeNetwork{contracts: map[string]*fakeContract{channels.Topics: f}}
+			if err := tt.call(newStore(n.contract, nil)); err != nil {
+				t.Fatal(err)
+			}
+			if len(n.asked) != 1 || n.asked[0] != channels.Topics {
+				t.Fatalf("invoked on %q, want [%q]", n.asked, channels.Topics)
+			}
+			assertCall(t, f, false, tt.method, tt.args)
+		})
+	}
 }
 
 func TestRouting_CreateTopic(t *testing.T) {

@@ -27,12 +27,22 @@ func (c *cc) Invoke(stub shim.ChaincodeStubInterface) *peer.Response {
 	if len(args) > 0 {
 		fn, args = string(args[0]), args[1:]
 	}
-	// Fabric permits paged queries only in read-only transactions. The member
-	// lookup must scan past the peer's query limit before filtering by voter.
-	kv := stateKV{stub: stub, paginate: fn == wire.ListMemberVotes}
+	kv := stateKV{stub: stub, paginate: paged(fn)}
 	out, err := Dispatch(kv, invoke(stub, c.name), c.policy, fn, args)
 	if err != nil {
 		return shim.Error(wire.ErrorMessage(err))
 	}
 	return shim.Success(out)
+}
+
+// paged is whether fn scans past the peer's query limit before filtering, which
+// Fabric permits only in a read-only transaction: ListTopicVotes keeps one
+// voter's votes out of a topic's, ListMemberTopics one member's out of every
+// topic.
+func paged(fn string) bool {
+	switch fn {
+	case wire.ListTopicVotes, wire.ListMemberTopics:
+		return true
+	}
+	return false
 }

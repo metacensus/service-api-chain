@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"iter"
+	"slices"
 
 	"github.com/metacensus/library-api/go/contract"
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
@@ -203,7 +204,7 @@ func list[M proto.Message](l *ledger, o op, objectType string, attrs ...string) 
 	return listWhere[M](l, o, nil, objectType, attrs...)
 }
 
-func listWhere[M proto.Message](l *ledger, o op, keep func(M) bool, objectType string, attrs ...string) ([]M, error) {
+func listWhere[M proto.Message](l *ledger, o op, keep func(M) (bool, error), objectType string, attrs ...string) ([]M, error) {
 	if _, err := l.key(o, objectType, attrs...); err != nil {
 		return nil, err
 	}
@@ -220,9 +221,16 @@ func listWhere[M proto.Message](l *ledger, o op, keep func(M) bool, objectType s
 		if err := decode(b, m); err != nil {
 			return nil, o.wrap(err)
 		}
-		if keep == nil || keep(m) {
-			out = append(out, m)
+		if keep != nil {
+			ok, err := keep(m)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				continue
+			}
 		}
+		out = append(out, m)
 	}
 	return out, nil
 }
@@ -430,8 +438,9 @@ func (l *ledger) ListVotes(_ context.Context, topicID, propID string) ([]*v1.Vot
 	return list[*v1.VoteSigned](l, "ListVotes", voteType, topicID, propID)
 }
 
-func (l *ledger) ListMemberVotes(_ context.Context, topicID, callerID string) ([]*v1.VoteSigned, error) {
-	const o = op("ListMemberVotes")
+// ListTopicVotes returns every vote in the topic, or only userID's when it is set.
+func (l *ledger) ListTopicVotes(_ context.Context, topicID, userID string) ([]*v1.VoteSigned, error) {
+	const o = op("ListTopicVotes")
 	// A channel can outlive a failed CreateTopic.
 	exists, err := l.registry.HasTopic(topicID)
 	if err != nil {
@@ -441,9 +450,63 @@ func (l *ledger) ListMemberVotes(_ context.Context, topicID, callerID string) ([
 		return nil, o.kind(store.NotFound, nil)
 	}
 	// Vote keys put the prop before the voter, so only the topic is a prefix.
-	return listWhere(l, o, func(v *v1.VoteSigned) bool {
-		return v.GetContent().GetUserId() == callerID
+	return listWhere(l, o, func(v *v1.VoteSigned) (bool, error) {
+		return userID == "" || v.GetContent().GetUserId() == userID, nil
 	}, voteType, topicID)
+}
+
+// members is the topic's members: its author, joined when the topic was
+// recorded. Passed UserAdmit and UserExpulse props will add and remove members
+// once library-api#132 decides when a prop passes.
+func (l *ledger) members(o op, topic *v1.TopicSigned) ([]*v1.Member, error) {
+	owner, _, found, err := l.registry.Key(topic.GetUserSignature().GetKeyId())
+	if err != nil {
+		return nil, o.wrap(err)
+	}
+	if !found {
+		return nil, o.wrap(fmt.Errorf("topic %s is signed by key %q, which no user owns", topic.GetId(), topic.GetUserSignature().GetKeyId()))
+	}
+	return []*v1.Member{{Id: owner, Joined: topic.GetRecorded()}}, nil
+}
+
+func (l *ledger) ListMembers(_ context.Context, topicID string) ([]*v1.Member, error) {
+	const o = op("ListMembers")
+	topic, err := read[*v1.TopicSigned](l, o, topicType, topicID)
+	if err != nil {
+		return nil, err
+	}
+	return l.members(o, topic)
+}
+
+func (l *ledger) GetMember(_ context.Context, topicID, userID string) (*v1.Member, error) {
+	const o = op("GetMember")
+	topic, err := read[*v1.TopicSigned](l, o, topicType, topicID)
+	if err != nil {
+		return nil, err
+	}
+	members, err := l.members(o, topic)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range members {
+		if m.GetId() == userID {
+			return m, nil
+		}
+	}
+	return nil, o.kind(store.NotFound, nil)
+}
+
+// ListMemberTopics reads every topic record and each one's members, so it costs
+// one registry lookup per topic: linear in the topics on metacensus.topics.
+func (l *ledger) ListMemberTopics(_ context.Context, userID string) ([]*v1.TopicSigned, error) {
+	const o = op("ListMemberTopics")
+	return listWhere(l, o, func(t *v1.TopicSigned) (bool, error) {
+		members, err := l.members(o, t)
+		if err != nil {
+			return false, err
+		}
+		return slices.ContainsFunc(members, func(m *v1.Member) bool { return m.GetId() == userID }), nil
+	}, topicType)
 }
 
 func (l *ledger) CreatePublication(_ context.Context, record *v1.Publication) error {
