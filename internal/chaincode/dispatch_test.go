@@ -36,6 +36,7 @@ func TestDispatchRejects(t *testing.T) {
 		{name: "GetUser with an extra argument", fn: wire.GetUser, args: wire.EncodeStrings("a", "b")},
 		{name: "GetProp with one argument", fn: wire.GetProp, args: wire.EncodeStrings("t")},
 		{name: "ListUsers with an argument", fn: wire.ListUsers, args: wire.EncodeStrings("x")},
+		{name: "ListMemberVotes without the caller", fn: wire.ListMemberVotes, args: wire.EncodeStrings("t")},
 		{name: "Credential without an email", fn: wire.Credential},
 		{name: "EnrollUser with two arguments", fn: wire.EnrollUser, args: wire.EncodeStrings("a", "b")},
 		{name: "EnrollUser with an undecodable record", fn: wire.EnrollUser, args: [][]byte{{0xff, 0xff}, []byte("k"), []byte("h")}},

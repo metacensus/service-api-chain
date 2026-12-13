@@ -73,6 +73,8 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		return list(args, 1, func(a []string) ([]*v1.PaperSigned, error) { return s.ListPapers(ctx, a[0]) })
 	case wire.ListVotes:
 		return list(args, 2, func(a []string) ([]*v1.VoteSigned, error) { return s.ListVotes(ctx, a[0], a[1]) })
+	case wire.ListMemberVotes:
+		return list(args, 2, func(a []string) ([]*v1.VoteSigned, error) { return s.ListMemberVotes(ctx, a[0], a[1]) })
 
 	case wire.GetKey:
 		a, err := wire.DecodeStrings(args, 1)
