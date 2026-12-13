@@ -16,10 +16,10 @@ import (
 	pb "github.com/hyperledger/fabric-protos-go-apiv2/peer"
 	"google.golang.org/grpc"
 
-	v1 "github.com/metacensus/api/go/metacensus/v1"
-	"github.com/metacensus/api/go/signing"
-	"github.com/metacensus/api/go/store"
-	"github.com/metacensus/api/go/store/storetest"
+	v1 "github.com/metacensus/library-api/go/metacensus/v1"
+	"github.com/metacensus/library-api/go/signing"
+	"github.com/metacensus/library-api/go/store"
+	"github.com/metacensus/library-api/go/store/storetest"
 
 	"github.com/metacensus/service-api-chain/internal/chaincode"
 	"github.com/metacensus/service-api-chain/internal/fabrictest"

@@ -12,7 +12,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/metacensus/api/go/store"
+	"github.com/metacensus/library-api/go/store"
 
 	"github.com/metacensus/service-api-chain/internal/wire"
 )

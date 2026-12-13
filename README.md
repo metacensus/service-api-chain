@@ -1,6 +1,6 @@
 # service-api-chain
 
-The MetaCensus API over Hyperledger Fabric. It implements [`metacensus/api`](https://github.com/metacensus/api)'s persistence port, `store.Store`, and serves it through that module's shared server, `go/service`. Its sibling, [`service-api-standard`](https://github.com/metacensus/service-api-standard), serves the same contract over Postgres.
+The MetaCensus API over Hyperledger Fabric. It implements [`metacensus/library-api`](https://github.com/metacensus/library-api)'s persistence port, `store.Store`, and serves it through that module's shared server, `go/service`. Its sibling, [`service-api-standard`](https://github.com/metacensus/service-api-standard), serves the same contract over Postgres.
 
 The store spans two deployables, built from this one module:
 
@@ -13,7 +13,7 @@ Design decisions are in [AGENTS.md](AGENTS.md).
 
 ## Endpoints
 
-- **`/metacensus/api/v1/…`** — the contract's authenticated surface; its route manifest is `go/server/routes` in `metacensus/api`.
+- **`/metacensus/api/v1/…`** — the contract's authenticated surface; its route manifest is `go/server/routes` in `metacensus/library-api`.
 - **`GET /healthz`** — liveness for the container runtime, outside the prefix; it does not touch the peer.
 
 ## Configuration
@@ -45,7 +45,7 @@ The chaincode:
 
 ## Releasing
 
-`make release TYPE=patch|minor|major` tags and pushes; the tag publishes `docker.io/metacensus/service-api-chain` and `service-api-chain-chaincode`. It logs in through the `github-service-api-chain` OIDC connection in the Docker organization, so no secret is stored. It refuses while `go.mod` requires an unreleased `github.com/metacensus/api`. Each api release opens a `deps/api-vX.Y.Z` pull request here that merges itself once CI passes ([metacensus/api#97](https://github.com/metacensus/api/issues/97)); one that fails CI waits for a person.
+`make release TYPE=patch|minor|major` tags and pushes; the tag publishes `docker.io/metacensus/service-api-chain` and `service-api-chain-chaincode`. It logs in through the `github-service-api-chain` OIDC connection in the Docker organization, so no secret is stored. It refuses while `go.mod` requires an unreleased `github.com/metacensus/library-api`. Each api release opens a `deps/library-api-vX.Y.Z` pull request here that merges itself once CI passes ([metacensus/library-api#97](https://github.com/metacensus/library-api/issues/97)); one that fails CI waits for a person.
 
 ## License
 

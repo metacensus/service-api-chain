@@ -3,9 +3,9 @@ package chaincode_test
 import (
 	"testing"
 
-	"github.com/metacensus/api/go/signing"
-	"github.com/metacensus/api/go/store"
-	"github.com/metacensus/api/go/store/storetest"
+	"github.com/metacensus/library-api/go/signing"
+	"github.com/metacensus/library-api/go/store"
+	"github.com/metacensus/library-api/go/store/storetest"
 
 	"github.com/metacensus/service-api-chain/internal/chaincode"
 	"github.com/metacensus/service-api-chain/internal/fabrictest"

@@ -6,7 +6,7 @@ import (
 	"github.com/hyperledger/fabric-chaincode-go/v2/shim"
 	"github.com/hyperledger/fabric-protos-go-apiv2/peer"
 
-	"github.com/metacensus/api/go/signing"
+	"github.com/metacensus/library-api/go/signing"
 
 	"github.com/metacensus/service-api-chain/internal/wire"
 )

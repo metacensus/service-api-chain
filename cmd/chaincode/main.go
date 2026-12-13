@@ -8,7 +8,7 @@ import (
 
 	"github.com/hyperledger/fabric-chaincode-go/v2/shim"
 
-	"github.com/metacensus/api/go/signing"
+	"github.com/metacensus/library-api/go/signing"
 
 	"github.com/metacensus/service-api-chain/internal/chaincode"
 	"github.com/metacensus/service-api-chain/internal/config"

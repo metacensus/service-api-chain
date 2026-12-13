@@ -8,7 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/metacensus/api/go/service"
+	"github.com/metacensus/library-api/go/service"
 
 	"github.com/metacensus/service-api-chain/internal/config"
 	"github.com/metacensus/service-api-chain/internal/gateway"

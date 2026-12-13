@@ -3,7 +3,7 @@ package gateway
 import (
 	"context"
 
-	"github.com/metacensus/api/go/store"
+	"github.com/metacensus/library-api/go/store"
 )
 
 type call struct {
