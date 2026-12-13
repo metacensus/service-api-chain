@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/metacensus/api/go/store"
+	"github.com/metacensus/library-api/go/store"
 )
 
 func TestTopic(t *testing.T) {

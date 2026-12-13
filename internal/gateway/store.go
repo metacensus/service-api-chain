@@ -8,8 +8,8 @@ import (
 	"github.com/hyperledger/fabric-gateway/pkg/client"
 	"google.golang.org/protobuf/proto"
 
-	v1 "github.com/metacensus/api/go/metacensus/v1"
-	"github.com/metacensus/api/go/store"
+	v1 "github.com/metacensus/library-api/go/metacensus/v1"
+	"github.com/metacensus/library-api/go/store"
 
 	"github.com/metacensus/service-api-chain/internal/channels"
 	"github.com/metacensus/service-api-chain/internal/wire"

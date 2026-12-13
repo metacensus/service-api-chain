@@ -5,7 +5,7 @@ package channels
 import (
 	"context"
 
-	"github.com/metacensus/api/go/store"
+	"github.com/metacensus/library-api/go/store"
 )
 
 // The channels every network starts with. Users also holds emails and keys;

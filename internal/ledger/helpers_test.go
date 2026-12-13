@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	v1 "github.com/metacensus/api/go/metacensus/v1"
-	"github.com/metacensus/api/go/signing"
-	"github.com/metacensus/api/go/store"
-	"github.com/metacensus/api/go/store/storetest"
+	v1 "github.com/metacensus/library-api/go/metacensus/v1"
+	"github.com/metacensus/library-api/go/signing"
+	"github.com/metacensus/library-api/go/store"
+	"github.com/metacensus/library-api/go/store/storetest"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 

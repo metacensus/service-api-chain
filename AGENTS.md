@@ -8,7 +8,7 @@ A route starts in the contract and `store.Store`; here it needs a `wire` transac
 
 ## When api's store.Store changes
 
-**This repo implements first.** Write the method against the unmerged api with `go mod edit -replace github.com/metacensus/api=<your api checkout>`, locally, and merge it here; a method `store.Store` does not declare yet is harmless. Then api adds it to `Store`, and its **service-api-chain api-check** builds this repo's `main` against the api pull request and runs `make api-check` ([metacensus/api#92](https://github.com/metacensus/api/issues/92)). Keep `api-check` to what an api change can break here.
+**This repo implements first.** Write the method against the unmerged api with `go mod edit -replace github.com/metacensus/library-api=<your api checkout>`, locally, and merge it here; a method `store.Store` does not declare yet is harmless. Then api adds it to `Store`, and its **service-api-chain api-check** builds this repo's `main` against the api pull request and runs `make api-check` ([metacensus/library-api#92](https://github.com/metacensus/library-api/issues/92)). Keep `api-check` to what an api change can break here.
 
 **Pull requests here run against api's `main` too** (**Against api's main**), so neither `main` breaks the other. Both repos merge only through a merge queue ("Merge when ready"); only organization owners can bypass it.
 
@@ -27,7 +27,7 @@ A route starts in the contract and `store.Store`; here it needs a `wire` transac
 | `integration/`, `-tags=artifact` | Microfab and both built images on one Docker network, over HTTP |
 
 - **[Microfab](https://github.com/hyperledger-labs/microfab)**: one container with the chaincode-as-a-service builder, so no Fabric binaries or docker-in-docker (`internal/fabrictest`).
-- **Prove a promise of `store.go` in `storetest`** in `metacensus/api`, not here. Test here only what is Fabric's: the wire, error classification, determinism.
+- **Prove a promise of `store.go` in `storetest`** in `metacensus/library-api`, not here. Test here only what is Fabric's: the wire, error classification, determinism.
 
 ## Not yet
 

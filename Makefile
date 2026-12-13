@@ -48,7 +48,7 @@ test-artifact: $(if $(SERVICE_IMAGE),,docker-build docker-build-chaincode)
 
 ## api-check — what an api change can break here: build, unit tests, storetest (needs Docker)
 #
-# metacensus/api runs this against each api pull request, with this module's
+# metacensus/library-api runs this against each api pull request, with this module's
 # api requirement replaced by the commit under test. Nothing that reflects only
 # this service's own state (lint, format, vuln scan, images, artifact suite) runs.
 api-check:
@@ -95,14 +95,14 @@ docker-build:
 docker-build-chaincode:
 	docker build --target chaincode -t $(CHAINCODE):$(IMAGE_TAG) .
 
-## release — refuse an unreleased metacensus/api, then tag and push VERSION=x.y.z or the next TYPE=major|minor|patch; prompts unless YES=1
+## release — refuse an unreleased metacensus/library-api, then tag and push VERSION=x.y.z or the next TYPE=major|minor|patch; prompts unless YES=1
 release:
 	@set -e; \
 	VERSION=$$(./scripts/version.sh "$(VERSION)" "$(TYPE)"); \
 	TAG="v$$VERSION"; \
-	API=$$(GOWORK=off go list -m -f '{{.Version}}{{with .Replace}} => {{.Path}} {{.Version}}{{end}}' github.com/metacensus/api); \
+	API=$$(GOWORK=off go list -m -f '{{.Version}}{{with .Replace}} => {{.Path}} {{.Version}}{{end}}' github.com/metacensus/library-api); \
 	if printf '%s' "$$API" | grep -Eq '[0-9]{14}-[0-9a-f]{12}|=>'; then \
-		echo "Error: go.mod requires github.com/metacensus/api $$API, not a release; refusing to tag"; \
+		echo "Error: go.mod requires github.com/metacensus/library-api $$API, not a release; refusing to tag"; \
 		exit 1; \
 	fi; \
 	if git ls-remote --exit-code --tags origin "refs/tags/$$TAG" >/dev/null 2>&1; then \
