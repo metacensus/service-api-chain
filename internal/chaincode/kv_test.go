@@ -38,7 +38,7 @@ type voteStub struct {
 	queries int
 }
 
-func (*voteStub) GetArgs() [][]byte { return wire.EncodeStrings(wire.ListMemberVotes, "t", "ada") }
+func (*voteStub) GetArgs() [][]byte { return wire.EncodeStrings(wire.ListTopicVotes, "t", "ada") }
 
 func (*voteStub) InvokeChaincode(string, [][]byte, string) *peer.Response {
 	return shim.Success(nil) // the topic exists
@@ -63,7 +63,7 @@ func (s *voteStub) GetStateByPartialCompositeKeyWithPagination(typ string, attrs
 	}
 }
 
-func TestListMemberVotesPages(t *testing.T) {
+func TestListTopicVotesPages(t *testing.T) {
 	const other = `{"content":{"topicId":"t","propId":"p1","userId":"bob"}}`
 	const caller = `{"content":{"topicId":"t","propId":"p2","userId":"ada"}}`
 	for _, tt := range []struct {
