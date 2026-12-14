@@ -42,6 +42,7 @@ func TestLedger_PublicationIdentifiers(t *testing.T) {
 		{name: "error - an identifier another publication holds", pub: newPub(arxiv), want: store.AlreadyExists},
 		{name: "error - a doi field another publication holds", pub: &v1.Publication{Id: store.NewID(store.PublicationID), Doi: "10.1/held"}, want: store.AlreadyExists},
 		{name: "error - an unspecified scheme", pub: newPub(identifier(v1.Identifier_Unspecified, "x")), want: store.InvalidContent},
+		{name: "error - a scheme with no object type", pub: newPub(identifier(v1.Identifier_Scheme(99), "x")), want: store.InvalidContent},
 		{name: "error - an empty value", pub: newPub(identifier(v1.Identifier_Isbn, "")), want: store.InvalidContent},
 		{name: "error - a value the world state cannot hold", pub: newPub(identifier(v1.Identifier_Handle, unholdable)), want: store.InvalidContent},
 	}
@@ -59,6 +60,64 @@ func TestLedger_PublicationIdentifiers(t *testing.T) {
 			assertKind(t, err, tt.want)
 		})
 	}
+}
+
+// Each scheme is indexed under its own object type, the persisted key.
+func TestLedger_PublicationIdentifierKeys(t *testing.T) {
+	w := newWorld(t)
+	keys := [][2]string{{"doi", "10.1/a"}, {"pmid", "1"}, {"pmcid", "PMC1"}, {"arxiv", "2101.00001"}, {"isbn", "978-0"}, {"handle", "1/2"}}
+	schemes := []v1.Identifier_Scheme{v1.Identifier_Doi, v1.Identifier_Pmid, v1.Identifier_Pmcid, v1.Identifier_Arxiv, v1.Identifier_Isbn, v1.Identifier_Handle}
+	pub := &v1.Publication{Id: store.NewID(store.PublicationID), Recorded: at}
+	for i, k := range keys {
+		pub.Identifiers = append(pub.Identifiers, identifier(schemes[i], k[1]))
+	}
+	w.mustUnsigned(func(s store.Unsigned) error { return s.CreatePublication(ctx, pub) })
+	err := w.state.Invoke(func(tx *memkv.Tx) error {
+		for _, k := range keys {
+			ik, err := tx.Key(k[0], k[1])
+			if err != nil {
+				return err
+			}
+			b, err := tx.Get(ik)
+			if err != nil {
+				return err
+			}
+			if string(b) != `{"id":"`+pub.GetId()+`"}` {
+				t.Errorf("%s %s: got %s", k[0], k[1], b)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A publication stored with identifiers and a doi field reads with both.
+func TestLedger_PublicationReadsUnion(t *testing.T) {
+	w := newWorld(t)
+	id := store.NewID(store.PublicationID)
+	err := w.state.Invoke(func(tx *memkv.Tx) error {
+		pk, err := tx.Key("publication", id)
+		if err != nil {
+			return err
+		}
+		return tx.Put(pk, []byte(`{"id":"`+id+`","doi":"10.1/old","identifiers":[{"scheme":"Arxiv","value":"2101.00001"}]}`))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []*v1.Identifier{identifier(v1.Identifier_Arxiv, "2101.00001"), identifier(v1.Identifier_Doi, "10.1/old")}
+	w.mustUnsigned(func(s store.Unsigned) error {
+		got, err := s.GetPublication(ctx, id)
+		if err != nil {
+			return err
+		}
+		if len(got.GetIdentifiers()) != len(want) || !proto.Equal(got.GetIdentifiers()[0], want[0]) || !proto.Equal(got.GetIdentifiers()[1], want[1]) {
+			t.Fatalf("got %v, want identifiers %v", got.GetIdentifiers(), want)
+		}
+		return nil
+	})
 }
 
 // A publication stored before identifiers existed holds a doi and a pmid and
