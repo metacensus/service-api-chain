@@ -32,6 +32,6 @@ A route starts in the contract and `store.Store`; here it needs a `wire` transac
 ## Not yet
 
 - **Password hashes** sit in public world state ([#1](https://github.com/metacensus/service-api-chain/issues/1)).
-- **Any channel member can invoke the chaincode** under any `callerID` ([#2](https://github.com/metacensus/service-api-chain/issues/2)).
+- **Any channel member can invoke the chaincode** under any `callerID`, so `CreateProp` holds a prop's `author_id` to the caller and its target to the topic's members in chaincode, and the other writes do not yet ([#2](https://github.com/metacensus/service-api-chain/issues/2)).
 - **Sessions** are the default `auth.MemorySessions`: a restart logs everyone out and the API runs as one replica ([#5](https://github.com/metacensus/service-api-chain/issues/5)).
 - **`cmd/service` creates no topic channel**; infra's Temporal workflows will ([#3](https://github.com/metacensus/service-api-chain/issues/3)).
