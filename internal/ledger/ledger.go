@@ -14,11 +14,13 @@ import (
 	"fmt"
 	"iter"
 	"slices"
+	"strings"
 
 	"github.com/metacensus/library-api/go/contract"
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
 	"github.com/metacensus/library-api/go/signing"
 	"github.com/metacensus/library-api/go/store"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -44,14 +46,13 @@ const (
 	voteType  = "vote"
 
 	publicationType = "publication"
-	doiType         = "doi"
-	pmidType        = "pmid"
 	paperType       = "paper"
 	includesType    = "includes"
 )
 
-// heldBy indexes an external id (doi, pmid) to the publication holding it, and
-// a (topic, publication) pair to the paper including it.
+// heldBy indexes an identifier, under its scheme's lowercased name ("doi",
+// "pmid"), to the publication holding it, and a (topic, publication) pair to
+// the paper including it.
 type heldBy struct {
 	ID string `json:"id"`
 }
@@ -604,12 +605,43 @@ func (l *ledger) ListMemberTopics(_ context.Context, userID string) ([]*v1.Topic
 	}, topicType)
 }
 
+// identifiersOf is every identifier a publication holds: its identifiers and
+// its doi and pmid fields, each once.
+func identifiersOf(record *v1.Publication) []*v1.Identifier {
+	var out []*v1.Identifier
+	add := func(id *v1.Identifier) {
+		if !slices.ContainsFunc(out, func(h *v1.Identifier) bool { return proto.Equal(h, id) }) {
+			out = append(out, id)
+		}
+	}
+	for _, id := range record.GetIdentifiers() {
+		add(id)
+	}
+	if v := record.GetDoi(); v != "" {
+		add(&v1.Identifier{Scheme: v1.Identifier_Doi, Value: v})
+	}
+	if v := record.GetPmid(); v != "" {
+		add(&v1.Identifier{Scheme: v1.Identifier_Pmid, Value: v})
+	}
+	return out
+}
+
+// identifierKey is the index key of an identifier. The scheme names the object
+// type, so a DOI's key is the one a publication's doi field has always had.
+func (l *ledger) identifierKey(o op, id *v1.Identifier) (string, error) {
+	if id.GetScheme() == v1.Identifier_Unspecified || id.GetValue() == "" {
+		return "", o.kind(store.InvalidContent, nil)
+	}
+	return l.key(o, strings.ToLower(id.GetScheme().String()), id.GetValue())
+}
+
 func (l *ledger) CreatePublication(_ context.Context, record *v1.Publication) error {
 	const o = op("CreatePublication")
 	if err := validID(o, store.PublicationID, record.GetId()); err != nil {
 		return err
 	}
-	if record.GetDoi() == "" && record.GetPmid() == "" {
+	ids := identifiersOf(record)
+	if len(ids) == 0 {
 		return o.kind(store.InvalidContent, nil)
 	}
 	k, err := l.key(o, publicationType, record.GetId())
@@ -617,15 +649,14 @@ func (l *ledger) CreatePublication(_ context.Context, record *v1.Publication) er
 		return err
 	}
 	held := []string{k}
-	for _, ext := range []struct{ objectType, id string }{{doiType, record.GetDoi()}, {pmidType, record.GetPmid()}} {
-		if ext.id == "" {
-			continue
-		}
-		ek, err := l.key(o, ext.objectType, ext.id)
+	for _, id := range ids {
+		ik, err := l.identifierKey(o, id)
 		if err != nil {
 			return err
 		}
-		held = append(held, ek)
+		if !slices.Contains(held, ik) {
+			held = append(held, ik)
+		}
 	}
 	for _, hk := range held {
 		if err := l.free(o, hk); err != nil {
@@ -644,21 +675,60 @@ func (l *ledger) CreatePublication(_ context.Context, record *v1.Publication) er
 }
 
 func (l *ledger) GetPublication(_ context.Context, id string) (*v1.Publication, error) {
-	return read[*v1.Publication](l, "GetPublication", publicationType, id)
+	const o = op("GetPublication")
+	k, err := l.key(o, publicationType, id)
+	if err != nil {
+		return nil, err
+	}
+	b, err := l.get(o, k)
+	if err != nil {
+		return nil, err
+	}
+	if b == nil {
+		return nil, o.kind(store.NotFound, nil)
+	}
+	pub, err := decodePublication(b)
+	if err != nil {
+		return nil, o.wrap(err)
+	}
+	return pub, nil
+}
+
+// decodePublication reads a stored publication, listing the doi and pmid of
+// one stored before identifiers existed in its identifiers. It reads them from
+// the JSON, so it keeps working once the record has no such fields.
+func decodePublication(b []byte) (*v1.Publication, error) {
+	var raw struct{ Doi, Pmid string }
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, err
+	}
+	pub := &v1.Publication{}
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(b, pub); err != nil {
+		return nil, err
+	}
+	if len(pub.GetIdentifiers()) == 0 {
+		if raw.Doi != "" {
+			pub.Identifiers = append(pub.Identifiers, &v1.Identifier{Scheme: v1.Identifier_Doi, Value: raw.Doi})
+		}
+		if raw.Pmid != "" {
+			pub.Identifiers = append(pub.Identifiers, &v1.Identifier{Scheme: v1.Identifier_Pmid, Value: raw.Pmid})
+		}
+	}
+	return pub, nil
 }
 
 func (l *ledger) FindPublication(ctx context.Context, doi, pmid string) (*v1.Publication, error) {
 	const o = op("FindPublication")
-	for _, ext := range []struct{ objectType, id string }{{doiType, doi}, {pmidType, pmid}} {
-		if ext.id == "" {
+	for _, id := range []*v1.Identifier{{Scheme: v1.Identifier_Doi, Value: doi}, {Scheme: v1.Identifier_Pmid, Value: pmid}} {
+		if id.GetValue() == "" {
 			continue
 		}
-		id, found, err := l.heldBy(o, ext.objectType, ext.id)
+		held, found, err := l.heldBy(o, strings.ToLower(id.GetScheme().String()), id.GetValue())
 		if err != nil {
 			return nil, err
 		}
 		if found {
-			return l.GetPublication(ctx, id)
+			return l.GetPublication(ctx, held)
 		}
 	}
 	return nil, o.kind(store.NotFound, nil)
