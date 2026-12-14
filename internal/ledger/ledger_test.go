@@ -257,6 +257,8 @@ func TestLedger_PropAdmission(t *testing.T) {
 	}
 }
 
+// What is not the ledger's to classify carries no Kind, so the layer above
+// reads it as an internal failure, not a client error.
 func TestLedger_BackendFailures(t *testing.T) {
 	ada := newPerson(t, "ada")
 	failing := func(*testing.T) ledger.KV { return failingKV{memkv.New().Begin()} }
