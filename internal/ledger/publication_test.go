@@ -1,7 +1,6 @@
 package ledger_test
 
 import (
-	"context"
 	"testing"
 
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
@@ -14,20 +13,6 @@ import (
 // invokeUnsigned runs f against the world as a store.Unsigned.
 func (w *world) invokeUnsigned(f func(store.Unsigned) error) error {
 	return w.invoke(func(s store.Store) error { return f(s.(store.Unsigned)) })
-}
-
-// finder is the ledger's lookup by identifiers, which store.Unsigned does not
-// declare yet.
-type finder interface {
-	FindPublicationByIdentifiers(ctx context.Context, ids []*v1.Identifier) (*v1.Publication, error)
-}
-
-func (w *world) invokeFinder(f func(finder) error) error {
-	return w.invokeUnsigned(func(s store.Unsigned) error { return f(s.(finder)) })
-}
-
-func (w *world) mustFinder(f func(finder) error) {
-	w.mustUnsigned(func(s store.Unsigned) error { return f(s.(finder)) })
 }
 
 func (w *world) mustUnsigned(f func(store.Unsigned) error) {
@@ -176,7 +161,7 @@ func TestLedger_PublicationStoredWithoutIdentifiers(t *testing.T) {
 		}
 		return err
 	})
-	w.mustFinder(func(s finder) error {
+	w.mustUnsigned(func(s store.Unsigned) error {
 		got, err := s.FindPublicationByIdentifiers(ctx, []*v1.Identifier{identifier(v1.Identifier_Unspecified, "x"), identifier(v1.Identifier_Pmid, ""), identifier(v1.Identifier_Pmid, "42")})
 		if err == nil {
 			check(t, got)

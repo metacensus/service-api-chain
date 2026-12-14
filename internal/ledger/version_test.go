@@ -72,11 +72,11 @@ func TestLedger_FindPublicationByIdentifiersPassesOverAVersion(t *testing.T) {
 	if err := w.invokeVersions(func(s versions) error { return s.CreatePublicationVersion(ctx, version) }); err != nil {
 		t.Fatal(err)
 	}
-	assertKind(t, w.invokeFinder(func(s finder) error {
+	assertKind(t, w.invokeUnsigned(func(s store.Unsigned) error {
 		_, err := s.FindPublicationByIdentifiers(ctx, []*v1.Identifier{identifier(v1.Identifier_Doi, "10.1/preprint")})
 		return err
 	}), store.NotFound)
-	w.mustFinder(func(s finder) error {
+	w.mustUnsigned(func(s store.Unsigned) error {
 		got, err := s.FindPublicationByIdentifiers(ctx, []*v1.Identifier{identifier(v1.Identifier_Doi, "10.1/preprint"), identifier(v1.Identifier_Pmid, "42")})
 		if err == nil && got.GetId() != pub.GetId() {
 			t.Errorf("got %s, want %s", got.GetId(), pub.GetId())
