@@ -419,6 +419,9 @@ func (l *ledger) CreateProp(_ context.Context, callerID string, record *v1.PropS
 	if err := l.admission(o, record.GetContent()); err != nil {
 		return err
 	}
+	if err := l.subject(o, record.GetContent()); err != nil {
+		return err
+	}
 	k, err := l.key(o, propType, topicID, record.GetId())
 	if err != nil {
 		return err
@@ -463,6 +466,35 @@ func (l *ledger) admission(o op, c *v1.Prop) error {
 	isMember := slices.ContainsFunc(members, func(m *v1.Member) bool { return m.GetId() == userID })
 	if isMember != (t == v1.Prop_UserExpulse) {
 		return o.kind(store.InvalidContent, nil)
+	}
+	return nil
+}
+
+// subject holds a prop's subject to its type: a PaperScreen, PaperEligible,
+// PaperExtractionComplete or PaperIncludeMetaAnalysis names a paper held under
+// its topic, and no other type names any.
+func (l *ledger) subject(o op, c *v1.Prop) error {
+	switch c.GetType() {
+	case v1.Prop_PaperScreen, v1.Prop_PaperEligible, v1.Prop_PaperExtractionComplete, v1.Prop_PaperIncludeMetaAnalysis:
+		paperID := c.GetSubject().GetPaperId()
+		if paperID == "" {
+			return o.kind(store.InvalidContent, nil)
+		}
+		k, err := l.key(o, paperType, c.GetTopicId(), paperID)
+		if err != nil {
+			return err
+		}
+		held, err := l.exists(o, k)
+		if err != nil {
+			return err
+		}
+		if !held {
+			return o.kind(store.InvalidContent, nil)
+		}
+	default:
+		if c.GetSubject() != nil {
+			return o.kind(store.InvalidContent, nil)
+		}
 	}
 	return nil
 }
