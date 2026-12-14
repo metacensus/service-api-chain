@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"iter"
 	"slices"
-	"strings"
 
 	"github.com/metacensus/library-api/go/contract"
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
@@ -50,9 +49,9 @@ const (
 	includesType    = "includes"
 )
 
-// heldBy indexes an identifier, under its scheme's lowercased name ("doi",
-// "pmid"), to the publication holding it, and a (topic, publication) pair to
-// the paper including it.
+// heldBy indexes an identifier, under its scheme's object type, to the
+// publication holding it, and a (topic, publication) pair to the paper
+// including it.
 type heldBy struct {
 	ID string `json:"id"`
 }
@@ -608,31 +607,49 @@ func (l *ledger) ListMemberTopics(_ context.Context, userID string) ([]*v1.Topic
 // identifiersOf is every identifier a publication holds: its identifiers and
 // its doi and pmid fields, each once.
 func identifiersOf(record *v1.Publication) []*v1.Identifier {
+	return union(record.GetIdentifiers(), record.GetDoi(), record.GetPmid())
+}
+
+// union is ids with a doi and a pmid, each once.
+func union(ids []*v1.Identifier, doi, pmid string) []*v1.Identifier {
 	var out []*v1.Identifier
 	add := func(id *v1.Identifier) {
 		if !slices.ContainsFunc(out, func(h *v1.Identifier) bool { return proto.Equal(h, id) }) {
 			out = append(out, id)
 		}
 	}
-	for _, id := range record.GetIdentifiers() {
+	for _, id := range ids {
 		add(id)
 	}
-	if v := record.GetDoi(); v != "" {
-		add(&v1.Identifier{Scheme: v1.Identifier_Doi, Value: v})
+	if doi != "" {
+		add(&v1.Identifier{Scheme: v1.Identifier_Doi, Value: doi})
 	}
-	if v := record.GetPmid(); v != "" {
-		add(&v1.Identifier{Scheme: v1.Identifier_Pmid, Value: v})
+	if pmid != "" {
+		add(&v1.Identifier{Scheme: v1.Identifier_Pmid, Value: pmid})
 	}
 	return out
 }
 
-// identifierKey is the index key of an identifier. The scheme names the object
-// type, so a DOI's key is the one a publication's doi field has always had.
+// schemeTypes is the object type each identifier scheme is indexed under:
+// persisted keys, so written here rather than derived from the enum's names. A
+// DOI's is the one a publication's doi field has always had.
+var schemeTypes = map[v1.Identifier_Scheme]string{
+	v1.Identifier_Doi:    "doi",
+	v1.Identifier_Pmid:   "pmid",
+	v1.Identifier_Pmcid:  "pmcid",
+	v1.Identifier_Arxiv:  "arxiv",
+	v1.Identifier_Isbn:   "isbn",
+	v1.Identifier_Handle: "handle",
+}
+
+// identifierKey is the index key of an identifier; a scheme schemeTypes does
+// not name has none.
 func (l *ledger) identifierKey(o op, id *v1.Identifier) (string, error) {
-	if id.GetScheme() == v1.Identifier_Unspecified || id.GetValue() == "" {
+	objectType, ok := schemeTypes[id.GetScheme()]
+	if !ok || id.GetValue() == "" {
 		return "", o.kind(store.InvalidContent, nil)
 	}
-	return l.key(o, strings.ToLower(id.GetScheme().String()), id.GetValue())
+	return l.key(o, objectType, id.GetValue())
 }
 
 func (l *ledger) CreatePublication(_ context.Context, record *v1.Publication) error {
@@ -694,26 +711,21 @@ func (l *ledger) GetPublication(_ context.Context, id string) (*v1.Publication, 
 	return pub, nil
 }
 
-// decodePublication reads a stored publication, listing the doi and pmid of
-// one stored before identifiers existed in its identifiers. It reads them from
-// the JSON, so it keeps working once the record has no such fields.
+// decodePublication reads a stored publication, its identifiers every one
+// identifiersOf indexed it by: the stored identifiers and its doi and pmid. It
+// reads those two from the JSON, so it keeps working once the record has no
+// such fields.
 func decodePublication(b []byte) (*v1.Publication, error) {
 	var raw struct{ Doi, Pmid string }
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return nil, err
 	}
 	pub := &v1.Publication{}
+	// DiscardUnknown is for the doi and pmid keys, once they leave the proto.
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(b, pub); err != nil {
 		return nil, err
 	}
-	if len(pub.GetIdentifiers()) == 0 {
-		if raw.Doi != "" {
-			pub.Identifiers = append(pub.Identifiers, &v1.Identifier{Scheme: v1.Identifier_Doi, Value: raw.Doi})
-		}
-		if raw.Pmid != "" {
-			pub.Identifiers = append(pub.Identifiers, &v1.Identifier{Scheme: v1.Identifier_Pmid, Value: raw.Pmid})
-		}
-	}
+	pub.Identifiers = union(pub.GetIdentifiers(), raw.Doi, raw.Pmid)
 	return pub, nil
 }
 
@@ -723,7 +735,7 @@ func (l *ledger) FindPublication(ctx context.Context, doi, pmid string) (*v1.Pub
 		if id.GetValue() == "" {
 			continue
 		}
-		held, found, err := l.heldBy(o, strings.ToLower(id.GetScheme().String()), id.GetValue())
+		held, found, err := l.heldBy(o, schemeTypes[id.GetScheme()], id.GetValue())
 		if err != nil {
 			return nil, err
 		}
