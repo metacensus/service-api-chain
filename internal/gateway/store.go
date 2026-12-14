@@ -73,11 +73,17 @@ func (s *chainStore) SetVote(ctx context.Context, callerID string, record *v1.Vo
 // CreatePublication writes on metacensus.topics, beside the topics that take
 // publications up: a publication is global, and no channel kind owns it alone.
 func (s *chainStore) CreatePublication(ctx context.Context, record *v1.Publication) error {
-	args, err := wire.EncodeUnsigned(record)
-	if err != nil {
-		return failure(wire.CreatePublication, err)
-	}
-	return s.submit(ctx, on(channels.Topics), wire.CreatePublication, args)
+	return s.unsigned(ctx, on(channels.Topics), wire.CreatePublication, record)
+}
+
+// A publication's versions and files live beside it, on metacensus.topics.
+
+func (s *chainStore) CreatePublicationVersion(ctx context.Context, record *v1.PublicationVersion) error {
+	return s.unsigned(ctx, on(channels.Topics), wire.CreatePublicationVersion, record)
+}
+
+func (s *chainStore) CreatePublicationFile(ctx context.Context, callerID string, record *v1.PublicationFileSigned) error {
+	return s.write(ctx, on(channels.Topics), wire.CreatePublicationFile, callerID, record)
 }
 
 func (s *chainStore) CreatePaper(ctx context.Context, callerID string, record *v1.PaperSigned) error {
@@ -119,6 +125,14 @@ func (s *chainStore) FindPublication(ctx context.Context, doi, pmid string) (*v1
 	return getRecord[*v1.Publication](ctx, s, on(channels.Topics), wire.FindPublication, doi, pmid)
 }
 
+func (s *chainStore) GetPublicationVersion(ctx context.Context, id string) (*v1.PublicationVersion, error) {
+	return getRecord[*v1.PublicationVersion](ctx, s, on(channels.Topics), wire.GetPublicationVersion, id)
+}
+
+func (s *chainStore) GetPublicationFile(ctx context.Context, publicationID, fileID string) (*v1.PublicationFileSigned, error) {
+	return getRecord[*v1.PublicationFileSigned](ctx, s, on(channels.Topics), wire.GetPublicationFile, publicationID, fileID)
+}
+
 func (s *chainStore) GetPaper(ctx context.Context, topicID, paperID string) (*v1.PaperSigned, error) {
 	return getRecord[*v1.PaperSigned](ctx, s, onTopic(topicID), wire.GetPaper, topicID, paperID)
 }
@@ -137,6 +151,14 @@ func (s *chainStore) ListTopics(ctx context.Context) ([]*v1.TopicSigned, error) 
 
 func (s *chainStore) ListProps(ctx context.Context, topicID string) ([]*v1.PropSigned, error) {
 	return listRecords[*v1.PropSigned](ctx, s, onTopic(topicID), wire.ListProps, topicID)
+}
+
+func (s *chainStore) ListPublicationVersions(ctx context.Context, publicationID string) ([]*v1.PublicationVersion, error) {
+	return listRecords[*v1.PublicationVersion](ctx, s, on(channels.Topics), wire.ListPublicationVersions, publicationID)
+}
+
+func (s *chainStore) ListPublicationFiles(ctx context.Context, publicationID string) ([]*v1.PublicationFileSigned, error) {
+	return listRecords[*v1.PublicationFileSigned](ctx, s, on(channels.Topics), wire.ListPublicationFiles, publicationID)
 }
 
 func (s *chainStore) ListPapers(ctx context.Context, topicID string) ([]*v1.PaperSigned, error) {
@@ -184,6 +206,14 @@ func onTopic(topicID string) target {
 
 func (s *chainStore) write(ctx context.Context, to target, op, callerID string, record proto.Message) error {
 	args, err := wire.EncodeWrite(callerID, record)
+	if err != nil {
+		return failure(op, err)
+	}
+	return s.submit(ctx, to, op, args)
+}
+
+func (s *chainStore) unsigned(ctx context.Context, to target, op string, record proto.Message) error {
+	args, err := wire.EncodeUnsigned(record)
 	if err != nil {
 		return failure(op, err)
 	}

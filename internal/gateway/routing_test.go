@@ -118,6 +118,46 @@ func TestRouting_Members(t *testing.T) {
 	}
 }
 
+// A publication's versions and files live beside it on metacensus.topics.
+func TestRouting_PublicationVersionsAndFiles(t *testing.T) {
+	version := &v1.PublicationVersion{Id: "v1", PublicationId: "p1"}
+	file := &v1.PublicationFileSigned{Id: "f1", Content: &v1.PublicationFile{PublicationVersionId: "v1"}}
+	tests := []struct {
+		name   string
+		out    []byte
+		call   func(s *chainStore) error
+		submit bool
+		method string
+		args   [][]byte
+	}{
+		{name: "CreatePublicationVersion", submit: true, method: wire.CreatePublicationVersion, args: [][]byte{mustRecord(t, version)},
+			call: func(s *chainStore) error { return s.CreatePublicationVersion(t.Context(), version) }},
+		{name: "GetPublicationVersion", out: mustRecord(t, version), method: wire.GetPublicationVersion, args: wire.EncodeStrings("v1"),
+			call: func(s *chainStore) error { _, err := s.GetPublicationVersion(t.Context(), "v1"); return err }},
+		{name: "ListPublicationVersions", out: mustList(t, []*v1.PublicationVersion{version}), method: wire.ListPublicationVersions, args: wire.EncodeStrings("p1"),
+			call: func(s *chainStore) error { _, err := s.ListPublicationVersions(t.Context(), "p1"); return err }},
+		{name: "CreatePublicationFile", submit: true, method: wire.CreatePublicationFile, args: [][]byte{[]byte("u1"), mustRecord(t, file)},
+			call: func(s *chainStore) error { return s.CreatePublicationFile(t.Context(), "u1", file) }},
+		{name: "GetPublicationFile", out: mustRecord(t, file), method: wire.GetPublicationFile, args: wire.EncodeStrings("p1", "f1"),
+			call: func(s *chainStore) error { _, err := s.GetPublicationFile(t.Context(), "p1", "f1"); return err }},
+		{name: "ListPublicationFiles", out: mustList(t, []*v1.PublicationFileSigned{file}), method: wire.ListPublicationFiles, args: wire.EncodeStrings("p1"),
+			call: func(s *chainStore) error { _, err := s.ListPublicationFiles(t.Context(), "p1"); return err }},
+	}
+	for _, tt := range tests {
+		t.Run("success - "+tt.name+" on the topics channel", func(t *testing.T) {
+			f := &fakeContract{out: tt.out}
+			n := &fakeNetwork{contracts: map[string]*fakeContract{channels.Topics: f}}
+			if err := tt.call(newStore(n.contract, nil).(*chainStore)); err != nil {
+				t.Fatal(err)
+			}
+			if len(n.asked) != 1 || n.asked[0] != channels.Topics {
+				t.Fatalf("invoked on %q, want [%q]", n.asked, channels.Topics)
+			}
+			assertCall(t, f, tt.submit, tt.method, tt.args)
+		})
+	}
+}
+
 func TestRouting_CreateTopic(t *testing.T) {
 	t.Run("success - the channel is provisioned, then the record written on the topics channel", func(t *testing.T) {
 		n := &fakeNetwork{}

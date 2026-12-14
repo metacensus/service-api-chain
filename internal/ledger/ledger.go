@@ -50,8 +50,8 @@ const (
 )
 
 // heldBy indexes an identifier, under its scheme's object type, to the
-// publication holding it, and a (topic, publication) pair to the paper
-// including it.
+// publication or version holding it, and a (topic, publication) pair to the
+// paper including it.
 type heldBy struct {
 	ID string `json:"id"`
 }
@@ -739,7 +739,8 @@ func (l *ledger) FindPublication(ctx context.Context, doi, pmid string) (*v1.Pub
 		if err != nil {
 			return nil, err
 		}
-		if found {
+		// A version may hold the identifier instead: it names no publication.
+		if _, err := store.ParseID(store.PublicationID, held); found && err == nil {
 			return l.GetPublication(ctx, held)
 		}
 	}

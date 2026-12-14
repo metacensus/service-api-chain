@@ -48,6 +48,13 @@ const (
 	ListPapers        = "ListPapers"
 	FindPaper         = "FindPaper"
 
+	CreatePublicationVersion = "CreatePublicationVersion"
+	GetPublicationVersion    = "GetPublicationVersion"
+	ListPublicationVersions  = "ListPublicationVersions"
+	CreatePublicationFile    = "CreatePublicationFile"
+	GetPublicationFile       = "GetPublicationFile"
+	ListPublicationFiles     = "ListPublicationFiles"
+
 	// GetKey has no store method: it is ledger.Registry.Key, asked of metacensus.users.
 	GetKey = "GetKey"
 )
@@ -110,8 +117,8 @@ func DecodeEnrollUser(args [][]byte) (record *v1.UserSigned, publicKey, password
 	return record, string(args[1]), string(args[2]), nil
 }
 
-// EncodeUnsigned carries a write no member authors (CreatePublication): the
-// record alone, with no callerID.
+// EncodeUnsigned carries a write no member authors (CreatePublication,
+// CreatePublicationVersion): the record alone, with no callerID.
 func EncodeUnsigned(record proto.Message) ([][]byte, error) {
 	rec, err := Record(record)
 	if err != nil {
