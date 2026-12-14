@@ -257,6 +257,45 @@ func TestLedger_PropAdmission(t *testing.T) {
 	}
 }
 
+func TestLedger_PropSubject(t *testing.T) {
+	ada := newPerson(t, "ada")
+	topicID, otherTopicID := store.NewID(store.TopicID), store.NewID(store.TopicID)
+	const heldPaper = "paper-1"
+	subject := func(id string) *v1.PropSubject { return &v1.PropSubject{PaperId: id} }
+	about := func(typ v1.Prop_Type, s *v1.PropSubject) *v1.Prop {
+		return &v1.Prop{TopicId: topicID, Type: typ, Description: "about a paper", Subject: s}
+	}
+	tests := []struct {
+		name    string
+		content *v1.Prop
+		want    store.Kind
+	}{
+		{name: "success - PaperScreen names a paper of its topic", content: about(v1.Prop_PaperScreen, subject(heldPaper))},
+		{name: "success - PaperEligible names a paper of its topic", content: about(v1.Prop_PaperEligible, subject(heldPaper))},
+		{name: "success - PaperExtractionComplete names a paper of its topic", content: about(v1.Prop_PaperExtractionComplete, subject(heldPaper))},
+		{name: "success - PaperIncludeMetaAnalysis names a paper of its topic", content: about(v1.Prop_PaperIncludeMetaAnalysis, subject(heldPaper))},
+		{name: "success - a Statement without a subject", content: about(v1.Prop_Statement, nil)},
+		{name: "error - PaperScreen without a subject", content: about(v1.Prop_PaperScreen, nil), want: store.InvalidContent},
+		{name: "error - PaperScreen with an empty paper_id", content: about(v1.Prop_PaperScreen, subject("")), want: store.InvalidContent},
+		{name: "error - PaperScreen names a paper nobody holds", content: about(v1.Prop_PaperScreen, subject("paper-2")), want: store.InvalidContent},
+		{name: "error - PaperEligible names a paper held under another topic", content: &v1.Prop{TopicId: otherTopicID, Type: v1.Prop_PaperEligible, Subject: subject(heldPaper)}, want: store.InvalidContent},
+		{name: "error - a Statement with a subject", content: about(v1.Prop_Statement, subject(heldPaper)), want: store.InvalidContent},
+		{name: "error - a Statement with an empty subject", content: about(v1.Prop_Statement, subject("")), want: store.InvalidContent},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.enroll(ada)
+			w.topic(ada, topicID)
+			w.topic(ada, otherTopicID)
+			w.put("paper", []byte("{}"), topicID, heldPaper)
+			rec := ada.propOf(t, store.NewID(store.PropID), tt.content)
+			err := w.invoke(func(s store.Store) error { return s.CreateProp(ctx, ada.user.GetId(), rec) })
+			assertKind(t, err, tt.want)
+		})
+	}
+}
+
 // What is not the ledger's to classify carries no Kind, so the layer above
 // reads it as an internal failure, not a client error.
 func TestLedger_BackendFailures(t *testing.T) {
