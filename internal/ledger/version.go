@@ -16,6 +16,7 @@ const (
 	versionOfType = "versionof" // (version) → heldBy its publication
 	stageType     = "stage"     // (publication, stage, published) → heldBy the version
 	fileType      = "file"      // (publication, file) → the file
+	fileOfType    = "fileof"    // (file) → heldBy its publication
 	digestType    = "digest"    // (version, sha256) → heldBy the file
 )
 
@@ -149,16 +150,23 @@ func (l *ledger) CreatePublicationFile(_ context.Context, callerID string, recor
 	if err != nil {
 		return err
 	}
+	of, err := l.key(o, fileOfType, record.GetId())
+	if err != nil {
+		return err
+	}
 	digest, err := l.key(o, digestType, c.GetPublicationVersionId(), c.GetSha256())
 	if err != nil {
 		return err
 	}
-	for _, hk := range []string{k, digest} {
+	for _, hk := range []string{k, of, digest} {
 		if err := l.free(o, hk); err != nil {
 			return err
 		}
 	}
 	if err := l.put(o, k, record); err != nil {
+		return err
+	}
+	if err := l.put(o, of, heldBy{ID: publicationID}); err != nil {
 		return err
 	}
 	return l.put(o, digest, heldBy{ID: record.GetId()})
@@ -177,8 +185,13 @@ func lowerHex(s string, n int) bool {
 	return true
 }
 
+// GetPublicationFile reads an id the world state cannot hold as no file.
 func (l *ledger) GetPublicationFile(_ context.Context, publicationID, fileID string) (*v1.PublicationFileSigned, error) {
-	return read[*v1.PublicationFileSigned](l, "GetPublicationFile", fileType, publicationID, fileID)
+	const o = op("GetPublicationFile")
+	if _, err := l.kv.Key(fileType, publicationID, fileID); err != nil {
+		return nil, o.kind(store.NotFound, nil)
+	}
+	return read[*v1.PublicationFileSigned](l, o, fileType, publicationID, fileID)
 }
 
 func (l *ledger) ListPublicationFiles(_ context.Context, publicationID string) ([]*v1.PublicationFileSigned, error) {

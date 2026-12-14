@@ -15,6 +15,7 @@ type versions interface {
 	CreatePublicationVersion(ctx context.Context, record *v1.PublicationVersion) error
 	GetPublicationVersion(ctx context.Context, id string) (*v1.PublicationVersion, error)
 	ListPublicationVersions(ctx context.Context, publicationID string) ([]*v1.PublicationVersion, error)
+	CreatePublicationFile(ctx context.Context, callerID string, record *v1.PublicationFileSigned) error
 	GetPublicationFile(ctx context.Context, publicationID, fileID string) (*v1.PublicationFileSigned, error)
 	ListPublicationFiles(ctx context.Context, publicationID string) ([]*v1.PublicationFileSigned, error)
 }
@@ -40,8 +41,10 @@ func TestLedger_VersionReads(t *testing.T) {
 			read: func(s versions) error { _, err := s.ListPublicationVersions(ctx, unholdable); return err }},
 		{name: "error - ListPublicationFiles publication the world state cannot hold", want: store.NotFound,
 			read: func(s versions) error { _, err := s.ListPublicationFiles(ctx, unholdable); return err }},
-		{name: "error - GetPublicationFile file the world state cannot hold", want: store.InvalidContent,
+		{name: "error - GetPublicationFile file the world state cannot hold", want: store.NotFound,
 			read: func(s versions) error { _, err := s.GetPublicationFile(ctx, "p", unholdable); return err }},
+		{name: "error - GetPublicationFile publication the world state cannot hold", want: store.NotFound,
+			read: func(s versions) error { _, err := s.GetPublicationFile(ctx, unholdable, "f"); return err }},
 		{name: "error - CreatePublicationVersion publication the world state cannot hold", want: store.InvalidContent,
 			read: func(s versions) error {
 				return s.CreatePublicationVersion(ctx, &v1.PublicationVersion{Id: newVersionID(), PublicationId: unholdable, Stage: v1.PublicationVersion_Proof})
@@ -80,4 +83,36 @@ func TestLedger_FindPublicationPassesOverAVersion(t *testing.T) {
 	assertKind(t, w.invokeUnsigned(func(s store.Unsigned) error {
 		return s.CreatePublication(ctx, &v1.Publication{Id: store.NewID(store.PublicationID), Identifiers: []*v1.Identifier{identifier(v1.Identifier_Doi, "10.1/preprint")}})
 	}), store.AlreadyExists)
+}
+
+// A file id is unique across every publication, not only under its own.
+func TestLedger_FileIDUniqueAcrossPublications(t *testing.T) {
+	w := newWorld(t)
+	ada := newPerson(t, "ada")
+	w.enroll(ada)
+	versionOf := func(pmid string) *v1.PublicationVersion {
+		pub := &v1.Publication{Id: store.NewID(store.PublicationID), Recorded: at, Identifiers: []*v1.Identifier{identifier(v1.Identifier_Pmid, pmid)}}
+		w.mustUnsigned(func(s store.Unsigned) error { return s.CreatePublication(ctx, pub) })
+		version := &v1.PublicationVersion{Id: newVersionID(), Recorded: at, PublicationId: pub.GetId(), Stage: v1.PublicationVersion_VersionOfRecord}
+		if err := w.invokeVersions(func(s versions) error { return s.CreatePublicationVersion(ctx, version) }); err != nil {
+			t.Fatal(err)
+		}
+		return version
+	}
+	fileID := "file:" + strings.SplitN(store.NewID(store.PublicationID), ":", 2)[1]
+	fileOf := func(version *v1.PublicationVersion) *v1.PublicationFileSigned {
+		content := &v1.PublicationFile{PublicationVersionId: version.GetId(), Sha256: strings.Repeat("a", 64)}
+		interp, sig := ada.sign(t, content)
+		return &v1.PublicationFileSigned{Id: fileID, Recorded: at, Content: content, Interpretation: interp, UserSignature: sig}
+	}
+	caller := ada.user.GetId()
+	first, second := versionOf("1"), versionOf("2")
+	if err := w.invokeVersions(func(s versions) error { return s.CreatePublicationFile(ctx, caller, fileOf(first)) }); err != nil {
+		t.Fatal(err)
+	}
+	assertKind(t, w.invokeVersions(func(s versions) error { return s.CreatePublicationFile(ctx, caller, fileOf(second)) }), store.AlreadyExists)
+	assertKind(t, w.invokeVersions(func(s versions) error {
+		_, err := s.GetPublicationFile(ctx, second.GetPublicationId(), fileID)
+		return err
+	}), store.NotFound)
 }
