@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"strings"
 	"sync"
 	"testing"
 
@@ -10,6 +9,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	v1 "github.com/metacensus/library-api/go/metacensus/v1"
 	"github.com/metacensus/library-api/go/signing"
 	"github.com/metacensus/library-api/go/store"
 	"github.com/metacensus/library-api/go/store/storetest"
@@ -104,11 +104,6 @@ func TestConformance(t *testing.T) {
 	})
 	storetest.RunUnsigned(t, storetest.UnsignedHarness{
 		Open: func(t *testing.T) store.Unsigned {
-			// The case drops doi and pmid but keeps identifiers, which index a
-			// publication here; library-api#231's second pull request rewrites it.
-			if strings.HasSuffix(t.Name(), "/CreatePublication/error_-_invalid_content:_neither_a_DOI_nor_a_PMID") {
-				t.Skip("a publication with identifiers and neither field is valid here: metacensus/library-api#231")
-			}
 			return newStore(n.contract, n.create).(store.Unsigned)
 		},
 	})
@@ -118,4 +113,34 @@ func TestConformance(t *testing.T) {
 // not joined, in the peer's words (TestStore_NoSuchChannel pins them).
 func noSuchChannel(channel string) error {
 	return status.Errorf(codes.Unavailable, "failed to get config for channel [%s]: could not get last config for channel %s", channel, channel)
+}
+
+// FindPublicationByIdentifiers passes over an identifier with no scheme or no
+// value, and finds nothing for an empty list, through the gateway and the
+// chaincode: storetest holds neither case.
+func TestStore_FindPublicationByIdentifiers(t *testing.T) {
+	n := newNetwork()
+	s := newStore(n.contract, n.create).(store.Unsigned)
+	ctx := t.Context()
+	doi := &v1.Identifier{Scheme: v1.Identifier_Doi, Value: "10.1/x"}
+	pub := &v1.Publication{Id: store.NewID(store.PublicationID), Identifiers: []*v1.Identifier{doi}}
+	if err := s.CreatePublication(ctx, pub); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.FindPublicationByIdentifiers(ctx, []*v1.Identifier{
+		{Scheme: v1.Identifier_Unspecified, Value: "x"},
+		{Scheme: v1.Identifier_Pmid},
+		doi,
+	})
+	if err != nil {
+		t.Fatalf("find by [unspecified, empty pmid, doi]: %v", err)
+	}
+	if got.GetId() != pub.GetId() {
+		t.Errorf("found %q, want %q", got.GetId(), pub.GetId())
+	}
+
+	if _, err := s.FindPublicationByIdentifiers(ctx, nil); store.KindOf(err) != store.NotFound {
+		t.Errorf("empty list: Kind = %q, want NotFound: %v", store.KindOf(err), err)
+	}
 }

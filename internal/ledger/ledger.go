@@ -21,7 +21,6 @@ import (
 	"github.com/metacensus/library-api/go/store"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // KV is the world state as one invocation sees it: the seam instead of the
@@ -625,20 +624,6 @@ func union(ids []*v1.Identifier, doi, pmid string) []*v1.Identifier {
 	return out
 }
 
-// identifiersOf is the identifiers a publication is indexed by: its own, and,
-// while the contract still declares them, its doi and pmid fields, read by
-// name so this builds against a contract with and without them.
-func identifiersOf(record *v1.Publication) []*v1.Identifier {
-	m := record.ProtoReflect()
-	field := func(name protoreflect.Name) string {
-		if fd := m.Descriptor().Fields().ByName(name); fd != nil {
-			return m.Get(fd).String()
-		}
-		return ""
-	}
-	return union(record.GetIdentifiers(), field("doi"), field("pmid"))
-}
-
 // schemeTypes is the object type each identifier scheme is indexed under:
 // persisted keys, so written here rather than derived from the enum's names.
 var schemeTypes = map[v1.Identifier_Scheme]string{
@@ -665,7 +650,7 @@ func (l *ledger) CreatePublication(_ context.Context, record *v1.Publication) er
 	if err := validID(o, store.PublicationID, record.GetId()); err != nil {
 		return err
 	}
-	ids := identifiersOf(record)
+	ids := record.GetIdentifiers()
 	if len(ids) == 0 {
 		return o.kind(store.InvalidContent, nil)
 	}
@@ -719,25 +704,21 @@ func (l *ledger) GetPublication(_ context.Context, id string) (*v1.Publication, 
 	return pub, nil
 }
 
-// decodePublication reads a stored publication. A stored record may carry doi
-// and pmid keys, which Publication lacks: they are read into its identifiers,
-// which the ledger indexes them by.
+// decodePublication reads a stored publication. The ledger is permanent, so a
+// stored record may carry the doi and pmid keys Publication has no fields for:
+// they are read into its identifiers, which the ledger indexes them by.
 func decodePublication(b []byte) (*v1.Publication, error) {
 	var raw struct{ Doi, Pmid string }
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return nil, err
 	}
 	pub := &v1.Publication{}
-	// DiscardUnknown is for the doi and pmid keys.
+	// Publication has no doi or pmid field; DiscardUnknown is for those keys.
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(b, pub); err != nil {
 		return nil, err
 	}
 	pub.Identifiers = union(pub.GetIdentifiers(), raw.Doi, raw.Pmid)
 	return pub, nil
-}
-
-func (l *ledger) FindPublication(ctx context.Context, doi, pmid string) (*v1.Publication, error) {
-	return l.FindPublicationByIdentifiers(ctx, []*v1.Identifier{{Scheme: v1.Identifier_Doi, Value: doi}, {Scheme: v1.Identifier_Pmid, Value: pmid}})
 }
 
 // FindPublicationByIdentifiers returns the publication holding the first of

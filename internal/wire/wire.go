@@ -6,7 +6,8 @@
 // A transaction is named for the store.Store method it carries and takes that
 // method's arguments in order, without ctx: a record as Record encodes it, a
 // list of records as EncodeRecords encodes it, anything else as a UTF-8
-// string. A read answers with one Record, a list with EncodeRecords, and Credential with an EncodeList of [id, passwordHash].
+// string. A read answers with one Record, a list with EncodeRecords, and
+// Credential with an EncodeList of [id, passwordHash].
 package wire
 
 import (
@@ -42,7 +43,6 @@ const (
 
 	CreatePublication            = "CreatePublication"
 	GetPublication               = "GetPublication"
-	FindPublication              = "FindPublication"
 	FindPublicationByIdentifiers = "FindPublicationByIdentifiers"
 	CreatePaper                  = "CreatePaper"
 	GetPaper                     = "GetPaper"
