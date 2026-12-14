@@ -531,6 +531,14 @@ func (l *ledger) SetVote(_ context.Context, callerID string, record *v1.VoteSign
 	if err != nil {
 		return err
 	}
+	standing := &v1.VoteSigned{}
+	found, err := l.load(o, k, standing)
+	if err != nil {
+		return err
+	}
+	if found && standing.GetRemoval() != nil {
+		return o.kind(store.AlreadyExists, nil)
+	}
 	return l.put(o, k, record)
 }
 
