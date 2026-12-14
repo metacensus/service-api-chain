@@ -133,6 +133,11 @@ func (l *ledger) CreatePublicationFile(_ context.Context, callerID string, recor
 	if err := l.authorize(o, callerID, c, record.GetInterpretation(), record.GetUserSignature()); err != nil {
 		return err
 	}
+	// Any channel member can invoke this under any callerID, so the uploader
+	// is held here, not trusted from the service.
+	if record.GetAuthorId() != callerID {
+		return o.kind(store.InvalidContent, nil)
+	}
 	if err := validID(o, fileKind, record.GetId()); err != nil {
 		return err
 	}

@@ -108,7 +108,7 @@ func TestLedger_FileIDUniqueAcrossPublications(t *testing.T) {
 	fileOf := func(version *v1.PublicationVersion) *v1.PublicationFileSigned {
 		content := &v1.PublicationFile{PublicationVersionId: version.GetId(), Sha256: strings.Repeat("a", 64)}
 		interp, sig := ada.sign(t, content)
-		return &v1.PublicationFileSigned{Id: fileID, Recorded: at, Content: content, Interpretation: interp, UserSignature: sig}
+		return &v1.PublicationFileSigned{Id: fileID, Recorded: at, AuthorId: ada.user.GetId(), Content: content, Interpretation: interp, UserSignature: sig}
 	}
 	caller := ada.user.GetId()
 	first, second := versionOf("1"), versionOf("2")
@@ -143,6 +143,16 @@ func TestLedger_FileKeepsNameAndUploader(t *testing.T) {
 	first := fileBy(ada, "ada.pdf")
 	if err := w.invokeVersions(func(s versions) error { return s.CreatePublicationFile(ctx, ada.user.GetId(), first) }); err != nil {
 		t.Fatal(err)
+	}
+	for name, author := range map[string]string{"not the caller": ada.user.GetId(), "unset": ""} {
+		forged := fileBy(bob, "forged.pdf")
+		forged.Content.Sha256 = strings.Repeat("b", 64)
+		forged.AuthorId = author
+		interp, sig := bob.sign(t, forged.Content)
+		forged.Interpretation, forged.UserSignature = interp, sig
+		t.Run("author_id "+name, func(t *testing.T) {
+			assertKind(t, w.invokeVersions(func(s versions) error { return s.CreatePublicationFile(ctx, bob.user.GetId(), forged) }), store.InvalidContent)
+		})
 	}
 	again := fileBy(bob, "bob.pdf")
 	assertKind(t, w.invokeVersions(func(s versions) error { return s.CreatePublicationFile(ctx, bob.user.GetId(), again) }), store.AlreadyExists)
