@@ -70,8 +70,8 @@ github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e h1:Q6MvJtQK/iRcRt
 github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e/go.mod h1:autxFIvghDt3jPTLoqZ9OZ7s9qTGNAWmYCjVFWPX/zg=
 github.com/magiconair/properties v1.8.10 h1:s31yESBquKXCV9a/ScB3ESkOjUYYv+X0rg8SYxI99mE=
 github.com/magiconair/properties v1.8.10/go.mod h1:Dhd985XPs7jluiymwWYZ0G4Z61jb3vdS329zhj2hYo0=
-github.com/metacensus/library-api v0.15.0 h1:9Hcy9cml5GyJ2DhYlB6Iztrc8OXe0LsD6JFsiS34XxY=
-github.com/metacensus/library-api v0.15.0/go.mod h1:63V0Qh0pvWomIZl7I5Dpi6GEQqzOV3nIVCmHLQ4+IWI=
+github.com/metacensus/library-api v0.16.0 h1:hb1EaO0NBGn8Ynd9BIZpfXR52gsg62BsH6ohbwKz6UA=
+github.com/metacensus/library-api v0.16.0/go.mod h1:63V0Qh0pvWomIZl7I5Dpi6GEQqzOV3nIVCmHLQ4+IWI=
 github.com/miekg/pkcs11 v1.1.2 h1:/VxmeAX5qU6Q3EwafypogwWbYryHFmF2RpkJmw3m4MQ=
 github.com/miekg/pkcs11 v1.1.2/go.mod h1:XsNlhZGX73bx86s2hdc/FuaLm2CPZJemRLMA+WTFxgs=
 github.com/moby/docker-image-spec v1.3.1 h1:jMKff3w6PgbfSa69GfNg+zN/XLhfXJGnEx3Nl2EsFP0=
