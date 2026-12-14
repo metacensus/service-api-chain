@@ -472,8 +472,7 @@ func (l *ledger) admission(o op, c *v1.Prop) error {
 
 // subject holds a prop's subject to its type: a PaperScreen, PaperEligible,
 // PaperExtractionComplete or PaperIncludeMetaAnalysis names a paper held under
-// its topic, and no other type names any. A paper whose content was removed is
-// still held.
+// its topic, and no other type names any.
 func (l *ledger) subject(o op, c *v1.Prop) error {
 	switch c.GetType() {
 	case v1.Prop_PaperScreen, v1.Prop_PaperEligible, v1.Prop_PaperExtractionComplete, v1.Prop_PaperIncludeMetaAnalysis:
