@@ -21,6 +21,7 @@ import (
 	"github.com/metacensus/library-api/go/store"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // KV is the world state as one invocation sees it: the seam instead of the
@@ -604,13 +605,7 @@ func (l *ledger) ListMemberTopics(_ context.Context, userID string) ([]*v1.Topic
 	}, topicType)
 }
 
-// identifiersOf is every identifier a publication holds: its identifiers and
-// its doi and pmid fields, each once.
-func identifiersOf(record *v1.Publication) []*v1.Identifier {
-	return union(record.GetIdentifiers(), record.GetDoi(), record.GetPmid())
-}
-
-// union is ids with a doi and a pmid, each once.
+// union is ids with a doi and a pmid read from a stored record, each once.
 func union(ids []*v1.Identifier, doi, pmid string) []*v1.Identifier {
 	var out []*v1.Identifier
 	add := func(id *v1.Identifier) {
@@ -630,9 +625,22 @@ func union(ids []*v1.Identifier, doi, pmid string) []*v1.Identifier {
 	return out
 }
 
+// identifiersOf is the identifiers a publication is indexed by: its own, and,
+// while the contract still declares them, its doi and pmid fields, read by
+// name so this builds against a contract with and without them.
+func identifiersOf(record *v1.Publication) []*v1.Identifier {
+	m := record.ProtoReflect()
+	field := func(name protoreflect.Name) string {
+		if fd := m.Descriptor().Fields().ByName(name); fd != nil {
+			return m.Get(fd).String()
+		}
+		return ""
+	}
+	return union(record.GetIdentifiers(), field("doi"), field("pmid"))
+}
+
 // schemeTypes is the object type each identifier scheme is indexed under:
-// persisted keys, so written here rather than derived from the enum's names. A
-// DOI's is the one a publication's doi field has always had.
+// persisted keys, so written here rather than derived from the enum's names.
 var schemeTypes = map[v1.Identifier_Scheme]string{
 	v1.Identifier_Doi:    "doi",
 	v1.Identifier_Pmid:   "pmid",
@@ -711,17 +719,16 @@ func (l *ledger) GetPublication(_ context.Context, id string) (*v1.Publication, 
 	return pub, nil
 }
 
-// decodePublication reads a stored publication, its identifiers every one
-// identifiersOf indexed it by: the stored identifiers and its doi and pmid. It
-// reads those two from the JSON, so it keeps working once the record has no
-// such fields.
+// decodePublication reads a stored publication. A stored record may carry doi
+// and pmid keys, which Publication lacks: they are read into its identifiers,
+// which the ledger indexes them by.
 func decodePublication(b []byte) (*v1.Publication, error) {
 	var raw struct{ Doi, Pmid string }
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return nil, err
 	}
 	pub := &v1.Publication{}
-	// DiscardUnknown is for the doi and pmid keys, once they leave the proto.
+	// DiscardUnknown is for the doi and pmid keys.
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(b, pub); err != nil {
 		return nil, err
 	}
@@ -730,12 +737,20 @@ func decodePublication(b []byte) (*v1.Publication, error) {
 }
 
 func (l *ledger) FindPublication(ctx context.Context, doi, pmid string) (*v1.Publication, error) {
-	const o = op("FindPublication")
-	for _, id := range []*v1.Identifier{{Scheme: v1.Identifier_Doi, Value: doi}, {Scheme: v1.Identifier_Pmid, Value: pmid}} {
-		if id.GetValue() == "" {
+	return l.FindPublicationByIdentifiers(ctx, []*v1.Identifier{{Scheme: v1.Identifier_Doi, Value: doi}, {Scheme: v1.Identifier_Pmid, Value: pmid}})
+}
+
+// FindPublicationByIdentifiers returns the publication holding the first of
+// ids any publication holds; an identifier with no scheme or no value matches
+// nothing. NotFound if none is held.
+func (l *ledger) FindPublicationByIdentifiers(ctx context.Context, ids []*v1.Identifier) (*v1.Publication, error) {
+	const o = op("FindPublicationByIdentifiers")
+	for _, id := range ids {
+		objectType, ok := schemeTypes[id.GetScheme()]
+		if !ok || id.GetValue() == "" {
 			continue
 		}
-		held, found, err := l.heldBy(o, schemeTypes[id.GetScheme()], id.GetValue())
+		held, found, err := l.heldBy(o, objectType, id.GetValue())
 		if err != nil {
 			return nil, err
 		}

@@ -59,6 +59,14 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		return get(args, 1, func(a []string) (*v1.Publication, error) { return s.GetPublication(ctx, a[0]) })
 	case wire.FindPublication:
 		return get(args, 2, func(a []string) (*v1.Publication, error) { return s.FindPublication(ctx, a[0], a[1]) })
+	case wire.FindPublicationByIdentifiers:
+		return get(args, 1, func(a []string) (*v1.Publication, error) {
+			ids, err := wire.DecodeRecords[*v1.Identifier]([]byte(a[0]))
+			if err != nil {
+				return nil, err
+			}
+			return s.FindPublicationByIdentifiers(ctx, ids)
+		})
 	case wire.GetPaper:
 		return get(args, 2, func(a []string) (*v1.PaperSigned, error) { return s.GetPaper(ctx, a[0], a[1]) })
 	case wire.FindPaper:
