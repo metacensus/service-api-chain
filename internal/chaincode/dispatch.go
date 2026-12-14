@@ -31,13 +31,13 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 	case wire.SetVote:
 		return write(ctx, args, &v1.VoteSigned{}, s.SetVote)
 	case wire.CreatePublication:
-		record := &v1.Publication{}
-		if err := wire.DecodeUnsigned(args, record); err != nil {
-			return nil, err
-		}
-		return nil, s.CreatePublication(ctx, record)
+		return unsigned(ctx, args, &v1.Publication{}, s.CreatePublication)
+	case wire.CreatePublicationVersion:
+		return unsigned(ctx, args, &v1.PublicationVersion{}, s.CreatePublicationVersion)
 	case wire.CreatePaper:
 		return write(ctx, args, &v1.PaperSigned{}, s.CreatePaper)
+	case wire.CreatePublicationFile:
+		return write(ctx, args, &v1.PublicationFileSigned{}, s.CreatePublicationFile)
 
 	case wire.Credential:
 		a, err := wire.DecodeStrings(args, 1)
@@ -63,6 +63,10 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		return get(args, 2, func(a []string) (*v1.PaperSigned, error) { return s.GetPaper(ctx, a[0], a[1]) })
 	case wire.FindPaper:
 		return get(args, 2, func(a []string) (*v1.PaperSigned, error) { return s.FindPaper(ctx, a[0], a[1]) })
+	case wire.GetPublicationVersion:
+		return get(args, 1, func(a []string) (*v1.PublicationVersion, error) { return s.GetPublicationVersion(ctx, a[0]) })
+	case wire.GetPublicationFile:
+		return get(args, 2, func(a []string) (*v1.PublicationFileSigned, error) { return s.GetPublicationFile(ctx, a[0], a[1]) })
 	case wire.ListUsers:
 		return list(args, 0, func([]string) ([]*v1.UserSigned, error) { return s.ListUsers(ctx) })
 	case wire.ListTopics:
@@ -71,6 +75,10 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		return list(args, 1, func(a []string) ([]*v1.PropSigned, error) { return s.ListProps(ctx, a[0]) })
 	case wire.ListPapers:
 		return list(args, 1, func(a []string) ([]*v1.PaperSigned, error) { return s.ListPapers(ctx, a[0]) })
+	case wire.ListPublicationVersions:
+		return list(args, 1, func(a []string) ([]*v1.PublicationVersion, error) { return s.ListPublicationVersions(ctx, a[0]) })
+	case wire.ListPublicationFiles:
+		return list(args, 1, func(a []string) ([]*v1.PublicationFileSigned, error) { return s.ListPublicationFiles(ctx, a[0]) })
 	case wire.ListVotes:
 		return list(args, 2, func(a []string) ([]*v1.VoteSigned, error) { return s.ListVotes(ctx, a[0], a[1]) })
 	case wire.ListTopicVotes:
@@ -97,6 +105,13 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		return wire.EncodeList(wire.EncodeStrings(owner, publicKey)), nil
 	}
 	return nil, store.Errf(store.InvalidContent, fn, fmt.Errorf("unknown transaction"))
+}
+
+func unsigned[R proto.Message](ctx context.Context, args [][]byte, record R, f func(context.Context, R) error) ([]byte, error) {
+	if err := wire.DecodeUnsigned(args, record); err != nil {
+		return nil, err
+	}
+	return nil, f(ctx, record)
 }
 
 func write[R proto.Message](ctx context.Context, args [][]byte, record R, f func(context.Context, string, R) error) ([]byte, error) {

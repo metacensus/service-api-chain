@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 
@@ -100,6 +101,16 @@ func TestConformance(t *testing.T) {
 	storetest.Run(t, storetest.Harness{
 		Open:       func(*testing.T) store.Store { return newStore(n.contract, n.create) },
 		Signatures: storetest.Hard,
+	})
+	storetest.RunUnsigned(t, storetest.UnsignedHarness{
+		Open: func(t *testing.T) store.Unsigned {
+			// The case drops doi and pmid but keeps identifiers, which index a
+			// publication here; library-api#231's second pull request rewrites it.
+			if strings.HasSuffix(t.Name(), "/CreatePublication/error_-_invalid_content:_neither_a_DOI_nor_a_PMID") {
+				t.Skip("a publication with identifiers and neither field is valid here: metacensus/library-api#231")
+			}
+			return newStore(n.contract, n.create).(store.Unsigned)
+		},
 	})
 }
 
