@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"iter"
 	"slices"
@@ -73,6 +74,10 @@ type Registry interface {
 	Key(keyID string) (owner, publicKey string, found bool, err error)
 	HasTopic(topicID string) (bool, error)
 	HasPublication(publicationID string) (bool, error)
+	HasUser(userID string) (bool, error)
+	// Members is ListMembers on metacensus.topics; found is false for a topic
+	// it does not hold.
+	Members(topicID string) (members []*v1.Member, found bool, err error)
 }
 
 func Local(kv KV) Registry { return local{kv} }
@@ -111,6 +116,23 @@ func (r local) HasPublication(publicationID string) (bool, error) {
 	}
 	b, err := r.kv.Get(k)
 	return b != nil, err
+}
+
+func (r local) HasUser(userID string) (bool, error) {
+	k, err := r.kv.Key(userType, userID)
+	if err != nil {
+		return false, nil // an id the world state cannot hold names no user
+	}
+	b, err := r.kv.Get(k)
+	return b != nil, err
+}
+
+func (r local) Members(topicID string) ([]*v1.Member, bool, error) {
+	members, err := New(r.kv, r, signing.Policy{}).ListMembers(context.Background(), topicID)
+	if errors.Is(err, store.NotFound) {
+		return nil, false, nil
+	}
+	return members, err == nil, err
 }
 
 type ledger struct {
@@ -389,6 +411,14 @@ func (l *ledger) CreateProp(_ context.Context, callerID string, record *v1.PropS
 	if !hasTopic {
 		return o.kind(store.InvalidContent, nil)
 	}
+	// Any channel member can invoke this under any callerID, so the record's
+	// author and target are held here, not trusted from the service.
+	if record.GetAuthorId() != callerID {
+		return o.kind(store.InvalidContent, nil)
+	}
+	if err := l.admission(o, record.GetContent()); err != nil {
+		return err
+	}
 	k, err := l.key(o, propType, topicID, record.GetId())
 	if err != nil {
 		return err
@@ -397,6 +427,44 @@ func (l *ledger) CreateProp(_ context.Context, callerID string, record *v1.PropS
 		return err
 	}
 	return l.put(o, k, record)
+}
+
+// admission holds a prop's target to its type: a UserAdmit names an enrolled
+// user who is not yet a member, a UserExpulse a current member, and no other
+// type names anyone.
+func (l *ledger) admission(o op, c *v1.Prop) error {
+	t := c.GetType()
+	if t != v1.Prop_UserAdmit && t != v1.Prop_UserExpulse {
+		if c.GetTarget() != nil {
+			return o.kind(store.InvalidContent, nil)
+		}
+		return nil
+	}
+	userID := c.GetTarget().GetUserId()
+	if userID == "" {
+		return o.kind(store.InvalidContent, nil)
+	}
+	if t == v1.Prop_UserAdmit {
+		enrolled, err := l.registry.HasUser(userID)
+		if err != nil {
+			return o.wrap(err)
+		}
+		if !enrolled {
+			return o.kind(store.InvalidContent, nil)
+		}
+	}
+	members, found, err := l.registry.Members(c.GetTopicId())
+	if err != nil {
+		return o.wrap(err)
+	}
+	if !found {
+		return o.kind(store.InvalidContent, nil)
+	}
+	isMember := slices.ContainsFunc(members, func(m *v1.Member) bool { return m.GetId() == userID })
+	if isMember != (t == v1.Prop_UserExpulse) {
+		return o.kind(store.InvalidContent, nil)
+	}
+	return nil
 }
 
 func (l *ledger) GetProp(_ context.Context, topicID, propID string) (*v1.PropSigned, error) {
@@ -455,36 +523,48 @@ func (l *ledger) ListTopicVotes(_ context.Context, topicID, userID string) ([]*v
 	}, voteType, topicID)
 }
 
-// members is the topic's members: its author, joined when the topic was
-// recorded. Passed UserAdmit and UserExpulse props will add and remove members
-// once library-api#132 decides when a prop passes.
-func (l *ledger) members(o op, topic *v1.TopicSigned) ([]*v1.Member, error) {
-	owner, _, found, err := l.registry.Key(topic.GetUserSignature().GetKeyId())
+// owner is who a key id belongs to; found is false for a key no user owns.
+func (l *ledger) owner(o op, keyID string) (owner string, found bool, err error) {
+	owner, _, found, err = l.registry.Key(keyID)
 	if err != nil {
-		return nil, o.wrap(err)
+		return "", false, o.wrap(err)
 	}
-	if !found {
-		return nil, o.wrap(fmt.Errorf("topic %s is signed by key %q, which no user owns", topic.GetId(), topic.GetUserSignature().GetKeyId()))
-	}
-	return []*v1.Member{{Id: owner, Joined: topic.GetRecorded()}}, nil
+	return owner, found, nil
 }
 
+// founder is the owner of the topic's signing key; a topic whose key no user
+// owns is an error to the reads of one topic.
+func (l *ledger) founder(o op, topic *v1.TopicSigned) (string, error) {
+	keyID := topic.GetUserSignature().GetKeyId()
+	owner, found, err := l.owner(o, keyID)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", o.wrap(fmt.Errorf("topic %s is signed by key %q, which no user owns", topic.GetId(), keyID))
+	}
+	return owner, nil
+}
+
+// ListMembers is the topic's members: its author, joined when the topic was
+// recorded. Passed UserAdmit and UserExpulse props will add and remove members
+// once library-api#246 decides when a prop passes.
 func (l *ledger) ListMembers(_ context.Context, topicID string) ([]*v1.Member, error) {
 	const o = op("ListMembers")
 	topic, err := read[*v1.TopicSigned](l, o, topicType, topicID)
 	if err != nil {
 		return nil, err
 	}
-	return l.members(o, topic)
-}
-
-func (l *ledger) GetMember(_ context.Context, topicID, userID string) (*v1.Member, error) {
-	const o = op("GetMember")
-	topic, err := read[*v1.TopicSigned](l, o, topicType, topicID)
+	founder, err := l.founder(o, topic)
 	if err != nil {
 		return nil, err
 	}
-	members, err := l.members(o, topic)
+	return []*v1.Member{{Id: founder, Joined: topic.GetRecorded()}}, nil
+}
+
+func (l *ledger) GetMember(ctx context.Context, topicID, userID string) (*v1.Member, error) {
+	const o = op("GetMember")
+	members, err := l.ListMembers(ctx, topicID)
 	if err != nil {
 		return nil, err
 	}
@@ -496,16 +576,31 @@ func (l *ledger) GetMember(_ context.Context, topicID, userID string) (*v1.Membe
 	return nil, o.kind(store.NotFound, nil)
 }
 
-// ListMemberTopics reads every topic record and each one's members, so it costs
-// one registry lookup per topic: linear in the topics on metacensus.topics.
+// ListMemberTopics reads every topic record and resolves each one's key, so it
+// costs one registry lookup per distinct key: linear in the topics on
+// metacensus.topics. A topic whose key no user owns has no members and is
+// skipped.
 func (l *ledger) ListMemberTopics(_ context.Context, userID string) ([]*v1.TopicSigned, error) {
 	const o = op("ListMemberTopics")
+	if userID == "" {
+		return nil, nil
+	}
+	type resolved struct {
+		owner string
+		found bool
+	}
+	owners := map[string]resolved{}
 	return listWhere(l, o, func(t *v1.TopicSigned) (bool, error) {
-		members, err := l.members(o, t)
-		if err != nil {
-			return false, err
+		keyID := t.GetUserSignature().GetKeyId()
+		r, ok := owners[keyID]
+		if !ok {
+			var err error
+			if r.owner, r.found, err = l.owner(o, keyID); err != nil {
+				return false, err
+			}
+			owners[keyID] = r
 		}
-		return slices.ContainsFunc(members, func(m *v1.Member) bool { return m.GetId() == userID }), nil
+		return r.found && r.owner == userID, nil
 	}, topicType)
 }
 

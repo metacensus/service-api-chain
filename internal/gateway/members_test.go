@@ -29,7 +29,7 @@ func (m member) prop(t *testing.T, topicID string) *v1.PropSigned {
 	t.Helper()
 	content := &v1.Prop{TopicId: topicID, Type: v1.Prop_Statement, Description: "a prop"}
 	interp, sig := m.Sign(t, storetest.Origin, content)
-	return &v1.PropSigned{Id: store.NewID(store.PropID), Content: content, Interpretation: interp, UserSignature: sig}
+	return &v1.PropSigned{Id: store.NewID(store.PropID), AuthorId: m.id, Content: content, Interpretation: interp, UserSignature: sig}
 }
 
 func (m member) vote(t *testing.T, topicID, propID string) *v1.VoteSigned {

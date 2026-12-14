@@ -92,16 +92,16 @@ func TestRouting_Members(t *testing.T) {
 	tests := []struct {
 		name   string
 		out    []byte
-		call   func(s *chainStore) error
+		call   func(s store.Store) error
 		method string
 		args   [][]byte
 	}{
 		{name: "ListMembers", out: mustList(t, []*v1.Member{member}), method: wire.ListMembers, args: wire.EncodeStrings(topicID),
-			call: func(s *chainStore) error { _, err := s.ListMembers(t.Context(), topicID); return err }},
+			call: func(s store.Store) error { _, err := s.ListMembers(t.Context(), topicID); return err }},
 		{name: "GetMember", out: mustRecord(t, member), method: wire.GetMember, args: wire.EncodeStrings(topicID, "u1"),
-			call: func(s *chainStore) error { _, err := s.GetMember(t.Context(), topicID, "u1"); return err }},
+			call: func(s store.Store) error { _, err := s.GetMember(t.Context(), topicID, "u1"); return err }},
 		{name: "ListMemberTopics", out: mustList(t, []*v1.TopicSigned{topic}), method: wire.ListMemberTopics, args: wire.EncodeStrings("u1"),
-			call: func(s *chainStore) error { _, err := s.ListMemberTopics(t.Context(), "u1"); return err }},
+			call: func(s store.Store) error { _, err := s.ListMemberTopics(t.Context(), "u1"); return err }},
 	}
 	for _, tt := range tests {
 		t.Run("success - "+tt.name+" on the topics channel", func(t *testing.T) {

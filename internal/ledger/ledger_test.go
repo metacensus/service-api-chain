@@ -207,6 +207,56 @@ func TestLedger_Writes(t *testing.T) {
 	}
 }
 
+func TestLedger_PropAdmission(t *testing.T) {
+	ada, bob, eve := newPerson(t, "ada"), newPerson(t, "bob"), newPerson(t, "eve")
+	topicID := store.NewID(store.TopicID)
+	target := func(id string) *v1.PropTarget { return &v1.PropTarget{UserId: id} }
+	admit := func(tgt *v1.PropTarget) *v1.Prop {
+		return &v1.Prop{TopicId: topicID, Type: v1.Prop_UserAdmit, Description: "admit", Target: tgt}
+	}
+	expulse := func(tgt *v1.PropTarget) *v1.Prop {
+		return &v1.Prop{TopicId: topicID, Type: v1.Prop_UserExpulse, Description: "expulse", Target: tgt}
+	}
+	tests := []struct {
+		name    string
+		content *v1.Prop
+		author  string // overrides author_id when set
+		want    store.Kind
+	}{
+		{name: "success - UserAdmit names an enrolled user who is not a member", content: admit(target(bob.user.GetId()))},
+		{name: "success - UserExpulse names the founder", content: expulse(target(ada.user.GetId()))},
+		{name: "error - author_id is not the caller", content: &v1.Prop{TopicId: topicID, Type: v1.Prop_Statement}, author: bob.user.GetId(), want: store.InvalidContent},
+		{name: "error - author_id is unset", content: &v1.Prop{TopicId: topicID, Type: v1.Prop_Statement}, author: "-", want: store.InvalidContent},
+		{name: "error - UserAdmit without a target", content: admit(nil), want: store.InvalidContent},
+		{name: "error - UserAdmit with an empty target", content: admit(target("")), want: store.InvalidContent},
+		{name: "error - UserAdmit names no enrolled user", content: admit(target(eve.user.GetId())), want: store.InvalidContent},
+		{name: "error - UserAdmit names a member", content: admit(target(ada.user.GetId())), want: store.InvalidContent},
+		{name: "error - UserExpulse without a target", content: expulse(nil), want: store.InvalidContent},
+		{name: "error - UserExpulse with an empty target", content: expulse(target("")), want: store.InvalidContent},
+		{name: "error - UserExpulse names a user who is no member", content: expulse(target(bob.user.GetId())), want: store.InvalidContent},
+		{name: "error - a Statement with a target", content: &v1.Prop{TopicId: topicID, Type: v1.Prop_Statement, Target: target(bob.user.GetId())}, want: store.InvalidContent},
+		{name: "error - a Statement with an empty target", content: &v1.Prop{TopicId: topicID, Type: v1.Prop_Statement, Target: target("")}, want: store.InvalidContent},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.enroll(ada)
+			w.enroll(bob)
+			w.topic(ada, topicID)
+			rec := ada.propOf(t, store.NewID(store.PropID), tt.content)
+			switch tt.author {
+			case "":
+			case "-":
+				rec.AuthorId = ""
+			default:
+				rec.AuthorId = tt.author
+			}
+			err := w.invoke(func(s store.Store) error { return s.CreateProp(ctx, ada.user.GetId(), rec) })
+			assertKind(t, err, tt.want)
+		})
+	}
+}
+
 // What is not the ledger's to classify carries no Kind, so the layer above
 // reads it as an internal failure, not a client error.
 func TestLedger_BackendFailures(t *testing.T) {
@@ -346,7 +396,7 @@ func TestLedger_Members(t *testing.T) {
 			}
 		}
 	})
-	t.Run("error - a topic signed by a key no user owns has no derivable member", func(t *testing.T) {
+	t.Run("a topic signed by a key no user owns has no derivable member", func(t *testing.T) {
 		orphans := newWorld(t)
 		orphan := store.NewID(store.TopicID)
 		orphans.put("topic", canonical(t, newPerson(t, "eve").topic(t, orphan)), orphan)
@@ -354,9 +404,13 @@ func TestLedger_Members(t *testing.T) {
 		if err == nil || store.KindOf(err) != "" {
 			t.Errorf("ListMembers: want an error without a Kind, got %v", err)
 		}
-		_, err = orphans.members().ListMemberTopics(ctx, ada.user.GetId())
+		_, err = orphans.members().GetMember(ctx, orphan, ada.user.GetId())
 		if err == nil || store.KindOf(err) != "" {
-			t.Errorf("ListMemberTopics: want an error without a Kind, got %v", err)
+			t.Errorf("GetMember: want an error without a Kind, got %v", err)
+		}
+		got, err := orphans.members().ListMemberTopics(ctx, ada.user.GetId())
+		if err != nil || len(got) != 0 {
+			t.Errorf("ListMemberTopics = (%v, %v), want the orphan skipped", got, err)
 		}
 	})
 }

@@ -164,24 +164,12 @@ func TestStore_Conflict(t *testing.T) {
 	}
 }
 
-// topicReads is what store.Store declares of the topic reads once the contract
-// does; until then the store Connect returns is asserted to it.
-type topicReads interface {
-	ListTopicVotes(ctx context.Context, topicID, userID string) ([]*v1.VoteSigned, error)
-	ListMembers(ctx context.Context, topicID string) ([]*v1.Member, error)
-	GetMember(ctx context.Context, topicID, userID string) (*v1.Member, error)
-	ListMemberTopics(ctx context.Context, userID string) ([]*v1.TopicSigned, error)
-}
-
 // ListTopicVotes pages through the topic's votes a hundred at a time: a topic
 // with exactly one page ends on an empty page, and one more vote on a short
 // last page. ListMemberTopics and the member reads take the topic's author
 // from the users channel, as a peer does.
 func TestStore_TopicReads(t *testing.T) {
-	reads, ok := perTopic.(topicReads)
-	if !ok {
-		t.Fatalf("%T does not implement the topic reads", perTopic)
-	}
+	reads := perTopic
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
@@ -206,7 +194,7 @@ func TestStore_TopicReads(t *testing.T) {
 	vote := func(i int) error {
 		propContent := &v1.Prop{TopicId: topic.GetId(), Type: v1.Prop_Statement, Description: fmt.Sprintf("prop %d", i)}
 		interp, sig := ada.Sign(t, storetest.Origin, propContent)
-		prop := &v1.PropSigned{Id: store.NewID(store.PropID), Content: propContent, Interpretation: interp, UserSignature: sig}
+		prop := &v1.PropSigned{Id: store.NewID(store.PropID), AuthorId: adaID, Content: propContent, Interpretation: interp, UserSignature: sig}
 		if err := perTopic.CreateProp(ctx, adaID, prop); err != nil {
 			return err
 		}
@@ -281,6 +269,32 @@ func TestStore_TopicReads(t *testing.T) {
 		got, err = reads.ListMemberTopics(ctx, bobID)
 		if err != nil || len(got) != 0 {
 			t.Fatalf("bob: got (%v, %v), want none", got, err)
+		}
+	})
+	t.Run("admission props are held to the users and topics channels", func(t *testing.T) {
+		propOf := func(content *v1.Prop) *v1.PropSigned {
+			interp, sig := ada.Sign(t, storetest.Origin, content)
+			return &v1.PropSigned{Id: store.NewID(store.PropID), AuthorId: adaID, Content: content, Interpretation: interp, UserSignature: sig}
+		}
+		for _, tt := range []struct {
+			name    string
+			content *v1.Prop
+			want    store.Kind
+		}{
+			{"UserAdmit of an enrolled user who is no member", &v1.Prop{TopicId: topic.GetId(), Type: v1.Prop_UserAdmit, Target: &v1.PropTarget{UserId: bobID}}, ""},
+			{"UserAdmit of a member", &v1.Prop{TopicId: topic.GetId(), Type: v1.Prop_UserAdmit, Target: &v1.PropTarget{UserId: adaID}}, store.InvalidContent},
+			{"UserAdmit of an unenrolled user", &v1.Prop{TopicId: topic.GetId(), Type: v1.Prop_UserAdmit, Target: &v1.PropTarget{UserId: store.NewID(store.UserID)}}, store.InvalidContent},
+			{"UserExpulse of a member", &v1.Prop{TopicId: topic.GetId(), Type: v1.Prop_UserExpulse, Target: &v1.PropTarget{UserId: adaID}}, ""},
+			{"UserExpulse of a stranger", &v1.Prop{TopicId: topic.GetId(), Type: v1.Prop_UserExpulse, Target: &v1.PropTarget{UserId: bobID}}, store.InvalidContent},
+		} {
+			if err := perTopic.CreateProp(ctx, adaID, propOf(tt.content)); store.KindOf(err) != tt.want {
+				t.Errorf("%s: Kind = %q, want %q: %v", tt.name, store.KindOf(err), tt.want, err)
+			}
+		}
+		other := propOf(&v1.Prop{TopicId: topic.GetId(), Type: v1.Prop_Statement})
+		other.AuthorId = bobID
+		if err := perTopic.CreateProp(ctx, adaID, other); store.KindOf(err) != store.InvalidContent {
+			t.Errorf("author_id of another user: Kind = %q, want InvalidContent: %v", store.KindOf(err), err)
 		}
 	})
 }

@@ -54,9 +54,13 @@ func (p *person) topic(t *testing.T, id string) *v1.TopicSigned {
 
 func (p *person) prop(t *testing.T, topicID, id string) *v1.PropSigned {
 	t.Helper()
-	content := &v1.Prop{TopicId: topicID, Type: v1.Prop_Statement, Description: "a prop"}
+	return p.propOf(t, id, &v1.Prop{TopicId: topicID, Type: v1.Prop_Statement, Description: "a prop"})
+}
+
+func (p *person) propOf(t *testing.T, id string, content *v1.Prop) *v1.PropSigned {
+	t.Helper()
 	interp, sig := p.sign(t, content)
-	return &v1.PropSigned{Id: id, Recorded: at, Content: content, Interpretation: interp, UserSignature: sig}
+	return &v1.PropSigned{Id: id, Recorded: at, AuthorId: p.user.GetId(), Content: content, Interpretation: interp, UserSignature: sig}
 }
 
 func (p *person) vote(t *testing.T, topicID, propID string, pos v1.Vote_Position) *v1.VoteSigned {

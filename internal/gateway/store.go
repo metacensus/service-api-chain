@@ -31,7 +31,7 @@ func (i contractInvoker) Evaluate(ctx context.Context, name string, args [][]byt
 	return i.c.EvaluateWithContext(ctx, name, client.WithBytesArguments(args...))
 }
 
-func newStore(contract func(channel string) invoker, provision channels.Provision) *chainStore {
+func newStore(contract func(channel string) invoker, provision channels.Provision) store.Store {
 	return &chainStore{contract: contract, provision: provision}
 }
 

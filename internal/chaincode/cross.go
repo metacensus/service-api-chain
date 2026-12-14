@@ -7,6 +7,7 @@ import (
 
 	"github.com/hyperledger/fabric-chaincode-go/v2/shim"
 
+	v1 "github.com/metacensus/library-api/go/metacensus/v1"
 	"github.com/metacensus/library-api/go/store"
 
 	"github.com/metacensus/service-api-chain/internal/channels"
@@ -49,6 +50,29 @@ func (query Remote) HasPublication(publicationID string) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+func (query Remote) HasUser(userID string) (bool, error) {
+	_, err := query(channels.Users, wire.GetUser, userID)
+	if errors.Is(err, store.NotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (query Remote) Members(topicID string) ([]*v1.Member, bool, error) {
+	out, err := query(channels.Topics, wire.ListMembers, topicID)
+	if errors.Is(err, store.NotFound) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	members, err := wire.DecodeRecords[*v1.Member](out)
+	if err != nil {
+		return nil, false, fmt.Errorf("%s: %w", wire.ListMembers, err)
+	}
+	return members, true, nil
 }
 
 func invoke(stub shim.ChaincodeStubInterface, name string) Remote {
