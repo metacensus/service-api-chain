@@ -1,6 +1,7 @@
 package ledger_test
 
 import (
+	"context"
 	"testing"
 
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
@@ -13,6 +14,20 @@ import (
 // invokeUnsigned runs f against the world as a store.Unsigned.
 func (w *world) invokeUnsigned(f func(store.Unsigned) error) error {
 	return w.invoke(func(s store.Store) error { return f(s.(store.Unsigned)) })
+}
+
+// finder is the ledger's lookup by identifiers, which store.Unsigned does not
+// declare yet.
+type finder interface {
+	FindPublicationByIdentifiers(ctx context.Context, ids []*v1.Identifier) (*v1.Publication, error)
+}
+
+func (w *world) invokeFinder(f func(finder) error) error {
+	return w.invokeUnsigned(func(s store.Unsigned) error { return f(s.(finder)) })
+}
+
+func (w *world) mustFinder(f func(finder) error) {
+	w.mustUnsigned(func(s store.Unsigned) error { return f(s.(finder)) })
 }
 
 func (w *world) mustUnsigned(f func(store.Unsigned) error) {
@@ -40,7 +55,6 @@ func TestLedger_PublicationIdentifiers(t *testing.T) {
 	}{
 		{name: "an identifier of another scheme is held", pub: newPub(identifier(v1.Identifier_Pmcid, "PMC1"))},
 		{name: "error - an identifier another publication holds", pub: newPub(arxiv), want: store.AlreadyExists},
-		{name: "error - a doi field another publication holds", pub: &v1.Publication{Id: store.NewID(store.PublicationID), Doi: "10.1/held"}, want: store.AlreadyExists},
 		{name: "error - an unspecified scheme", pub: newPub(identifier(v1.Identifier_Unspecified, "x")), want: store.InvalidContent},
 		{name: "error - a scheme with no object type", pub: newPub(identifier(v1.Identifier_Scheme(99), "x")), want: store.InvalidContent},
 		{name: "error - an empty value", pub: newPub(identifier(v1.Identifier_Isbn, "")), want: store.InvalidContent},
@@ -162,8 +176,8 @@ func TestLedger_PublicationStoredWithoutIdentifiers(t *testing.T) {
 		}
 		return err
 	})
-	w.mustUnsigned(func(s store.Unsigned) error {
-		got, err := s.FindPublication(ctx, "", "42")
+	w.mustFinder(func(s finder) error {
+		got, err := s.FindPublicationByIdentifiers(ctx, []*v1.Identifier{identifier(v1.Identifier_Unspecified, "x"), identifier(v1.Identifier_Pmid, ""), identifier(v1.Identifier_Pmid, "42")})
 		if err == nil {
 			check(t, got)
 		}
@@ -172,4 +186,30 @@ func TestLedger_PublicationStoredWithoutIdentifiers(t *testing.T) {
 	assertKind(t, w.invokeUnsigned(func(s store.Unsigned) error {
 		return s.CreatePublication(ctx, &v1.Publication{Id: store.NewID(store.PublicationID), Identifiers: []*v1.Identifier{want[0]}})
 	}), store.AlreadyExists)
+}
+
+func TestLedger_PublicationStoredWithBothShapes(t *testing.T) {
+	w := newWorld(t)
+	id := store.NewID(store.PublicationID)
+	err := w.state.Invoke(func(tx *memkv.Tx) error {
+		pk, err := tx.Key("publication", id)
+		if err != nil {
+			return err
+		}
+		return tx.Put(pk, []byte(`{"id":"`+id+`","identifiers":[{"scheme":"Doi","value":"10.1/x"}],"doi":"10.1/x","pmid":"42"}`))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []*v1.Identifier{identifier(v1.Identifier_Doi, "10.1/x"), identifier(v1.Identifier_Pmid, "42")}
+	w.mustUnsigned(func(s store.Unsigned) error {
+		got, err := s.GetPublication(ctx, id)
+		if err != nil {
+			return err
+		}
+		if len(got.GetIdentifiers()) != 2 || !proto.Equal(got.GetIdentifiers()[0], want[0]) || !proto.Equal(got.GetIdentifiers()[1], want[1]) {
+			t.Fatalf("identifiers = %v, want %v", got.GetIdentifiers(), want)
+		}
+		return nil
+	})
 }

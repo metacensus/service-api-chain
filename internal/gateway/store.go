@@ -125,6 +125,17 @@ func (s *chainStore) FindPublication(ctx context.Context, doi, pmid string) (*v1
 	return getRecord[*v1.Publication](ctx, s, on(channels.Topics), wire.FindPublication, doi, pmid)
 }
 
+// FindPublicationByIdentifiers returns the publication holding any of ids; an
+// identifier with no scheme or no value matches nothing. NotFound if none is
+// held. store.Unsigned does not declare it yet.
+func (s *chainStore) FindPublicationByIdentifiers(ctx context.Context, ids []*v1.Identifier) (*v1.Publication, error) {
+	enc, err := wire.EncodeRecords(ids)
+	if err != nil {
+		return nil, failure(wire.FindPublicationByIdentifiers, err)
+	}
+	return getRecord[*v1.Publication](ctx, s, on(channels.Topics), wire.FindPublicationByIdentifiers, string(enc))
+}
+
 func (s *chainStore) GetPublicationVersion(ctx context.Context, id string) (*v1.PublicationVersion, error) {
 	return getRecord[*v1.PublicationVersion](ctx, s, on(channels.Topics), wire.GetPublicationVersion, id)
 }
