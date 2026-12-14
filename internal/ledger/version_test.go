@@ -7,6 +7,8 @@ import (
 
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
 	"github.com/metacensus/library-api/go/store"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 // versions is the ledger's slice of store.Unsigned and store.Store for a
@@ -118,4 +120,43 @@ func TestLedger_FileIDUniqueAcrossPublications(t *testing.T) {
 		_, err := s.GetPublicationFile(ctx, second.GetPublicationId(), fileID)
 		return err
 	}), store.NotFound)
+}
+
+// A file keeps its signed name and its uploader, and a second user's upload
+// of the same bytes is refused and leaves the first's name and uploader.
+func TestLedger_FileKeepsNameAndUploader(t *testing.T) {
+	w := newWorld(t)
+	ada, bob := newPerson(t, "ada"), newPerson(t, "bob")
+	w.enroll(ada)
+	w.enroll(bob)
+	pub := &v1.Publication{Id: store.NewID(store.PublicationID), Recorded: at, Identifiers: []*v1.Identifier{identifier(v1.Identifier_Pmid, "1")}}
+	w.mustUnsigned(func(s store.Unsigned) error { return s.CreatePublication(ctx, pub) })
+	version := &v1.PublicationVersion{Id: newVersionID(), Recorded: at, PublicationId: pub.GetId(), Stage: v1.PublicationVersion_VersionOfRecord}
+	if err := w.invokeVersions(func(s versions) error { return s.CreatePublicationVersion(ctx, version) }); err != nil {
+		t.Fatal(err)
+	}
+	fileBy := func(p *person, name string) *v1.PublicationFileSigned {
+		content := &v1.PublicationFile{PublicationVersionId: version.GetId(), Sha256: strings.Repeat("a", 64), Name: wrapperspb.String(name)}
+		interp, sig := p.sign(t, content)
+		return &v1.PublicationFileSigned{Id: store.NewID(store.PublicationFileID), Recorded: at, AuthorId: p.user.GetId(), Content: content, Interpretation: interp, UserSignature: sig}
+	}
+	first := fileBy(ada, "ada.pdf")
+	if err := w.invokeVersions(func(s versions) error { return s.CreatePublicationFile(ctx, ada.user.GetId(), first) }); err != nil {
+		t.Fatal(err)
+	}
+	again := fileBy(bob, "bob.pdf")
+	assertKind(t, w.invokeVersions(func(s versions) error { return s.CreatePublicationFile(ctx, bob.user.GetId(), again) }), store.AlreadyExists)
+	var got *v1.PublicationFileSigned
+	if err := w.invokeVersions(func(s versions) (err error) {
+		got, err = s.GetPublicationFile(ctx, pub.GetId(), first.GetId())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !proto.Equal(got, first) {
+		t.Errorf("read back %v, want the first upload %v with its authorId and name", got, first)
+	}
+	if got.GetAuthorId() != ada.user.GetId() || got.GetContent().GetName().GetValue() != "ada.pdf" {
+		t.Errorf("authorId %q and name %q, want Ada's and her file's", got.GetAuthorId(), got.GetContent().GetName().GetValue())
+	}
 }
