@@ -84,9 +84,9 @@ func (n *network) invoke(channel, name string, args [][]byte) (out []byte, err e
 	return out, nil
 }
 
-// queryFrom is the cross-channel query of a chaincode running on channel. On a
-// real network a chaincode cannot query the channel it runs on, so this one
-// refuses.
+// queryFrom is the cross-channel query of a chaincode running on channel. A
+// chaincode cannot invoke itself on the channel it runs on, so a query of that
+// channel is refused.
 func (n *network) queryFrom(channel string) func(channel, fn string, args ...string) ([]byte, error) {
 	return func(target, fn string, args ...string) ([]byte, error) {
 		if target == channel {
