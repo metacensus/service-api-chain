@@ -48,6 +48,15 @@ func (s *chainStore) EnrollUser(ctx context.Context, record *v1.UserSigned, publ
 	return s.submit(ctx, on(channels.Users), wire.EnrollUser, args)
 }
 
+// EnrollKey binds the key on metacensus.users, where the keys live.
+func (s *chainStore) EnrollKey(ctx context.Context, callerID string, record *v1.KeySigned, possession *v1.Signature) error {
+	args, err := wire.EncodeEnrollKey(callerID, record, possession)
+	if err != nil {
+		return failure(wire.EnrollKey, err)
+	}
+	return s.submit(ctx, on(channels.Users), wire.EnrollKey, args)
+}
+
 // Authenticate evaluates the login on metacensus.users, where the keys live.
 func (s *chainStore) Authenticate(ctx context.Context, keyIDs []string, challenge []byte, assertion *v1.Signature_Assertion) (string, error) {
 	args, err := wire.EncodeAuthenticate(keyIDs, challenge, assertion)
@@ -163,6 +172,10 @@ func (s *chainStore) FindPaper(ctx context.Context, topicID, publicationID strin
 
 func (s *chainStore) ListUsers(ctx context.Context) ([]*v1.UserSigned, error) {
 	return listRecords[*v1.UserSigned](ctx, s, on(channels.Users), wire.ListUsers)
+}
+
+func (s *chainStore) ListKeys(ctx context.Context, userID string) ([]*v1.KeySigned, error) {
+	return listRecords[*v1.KeySigned](ctx, s, on(channels.Users), wire.ListKeys, userID)
 }
 
 func (s *chainStore) ListTopics(ctx context.Context) ([]*v1.TopicSigned, error) {

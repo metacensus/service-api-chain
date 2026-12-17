@@ -24,6 +24,12 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 			return nil, err
 		}
 		return nil, s.EnrollUser(ctx, record, publicKey, hash)
+	case wire.EnrollKey:
+		callerID, record, possession, err := wire.DecodeEnrollKey(args)
+		if err != nil {
+			return nil, err
+		}
+		return nil, s.EnrollKey(ctx, callerID, record, possession)
 	case wire.Authenticate:
 		keyIDs, challenge, assertion, err := wire.DecodeAuthenticate(args)
 		if err != nil {
@@ -82,6 +88,8 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		return get(args, 2, func(a []string) (*v1.PublicationFileSigned, error) { return s.GetPublicationFile(ctx, a[0], a[1]) })
 	case wire.ListUsers:
 		return list(args, 0, func([]string) ([]*v1.UserSigned, error) { return s.ListUsers(ctx) })
+	case wire.ListKeys:
+		return list(args, 1, func(a []string) ([]*v1.KeySigned, error) { return s.ListKeys(ctx, a[0]) })
 	case wire.ListTopics:
 		return list(args, 0, func([]string) ([]*v1.TopicSigned, error) { return s.ListTopics(ctx) })
 	case wire.ListProps:

@@ -25,6 +25,8 @@ import (
 
 const (
 	EnrollUser   = "EnrollUser"
+	EnrollKey    = "EnrollKey"
+	ListKeys     = "ListKeys"
 	Authenticate = "Authenticate"
 	Credential   = "Credential"
 	GetUser      = "GetUser"
@@ -119,6 +121,36 @@ func DecodeEnrollUser(args [][]byte) (record *v1.UserSigned, publicKey, password
 		return nil, "", "", store.Errf(store.InvalidContent, "wire", fmt.Errorf("record: %w", err))
 	}
 	return record, string(args[1]), string(args[2]), nil
+}
+
+// EncodeEnrollKey carries an enrolment in EnrollKey's argument order: the
+// caller, the record, and the possession signature, each as Record encodes it.
+func EncodeEnrollKey(callerID string, record *v1.KeySigned, possession *v1.Signature) ([][]byte, error) {
+	rec, err := Record(record)
+	if err != nil {
+		return nil, err
+	}
+	poss, err := Record(possession)
+	if err != nil {
+		return nil, err
+	}
+	return [][]byte{[]byte(callerID), rec, poss}, nil
+}
+
+// DecodeEnrollKey is EncodeEnrollKey's inverse; an argument it cannot read is
+// InvalidContent.
+func DecodeEnrollKey(args [][]byte) (callerID string, record *v1.KeySigned, possession *v1.Signature, err error) {
+	if err := arity(args, 3); err != nil {
+		return "", nil, nil, err
+	}
+	record, possession = &v1.KeySigned{}, &v1.Signature{}
+	if err := proto.Unmarshal(args[1], record); err != nil {
+		return "", nil, nil, store.Errf(store.InvalidContent, "wire", fmt.Errorf("record: %w", err))
+	}
+	if err := proto.Unmarshal(args[2], possession); err != nil {
+		return "", nil, nil, store.Errf(store.InvalidContent, "wire", fmt.Errorf("possession: %w", err))
+	}
+	return string(args[0]), record, possession, nil
 }
 
 // EncodeAuthenticate carries a login in Authenticate's argument order: the key

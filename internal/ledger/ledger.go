@@ -44,14 +44,23 @@ const (
 	propType  = "prop"
 	voteType  = "vote"
 
+	// enrolledType holds a KeySigned under its owner and id; enrolledByType
+	// holds its owner under its id, so an id collides across owners too.
+	enrolledType   = "enrolled"
+	enrolledByType = "enrolledby"
+
 	publicationType = "publication"
 	paperType       = "paper"
 	includesType    = "includes"
 )
 
+// keyIDKind is the kind of a KeySigned's id, `key:<UUIDv7>`; it becomes store.KeyID
+// once a library-api release carries it.
+const keyIDKind store.IDKind = "key"
+
 // heldBy indexes an identifier, under its scheme's object type, to the
-// publication or version holding it, and a (topic, publication) pair to the
-// paper including it.
+// publication or version holding it, a (topic, publication) pair to the
+// paper including it, and an enrolled key's record id to its owner.
 type heldBy struct {
 	ID string `json:"id"`
 }
@@ -69,7 +78,8 @@ type keyRecord struct {
 // Registry is what metacensus.users and metacensus.topics own, as a write on
 // another channel reads it. That read is outside the read set and not
 // re-validated at commit, which is safe only while keys, topics and
-// publications are never changed or removed.
+// publications are never changed or removed. A key is bound once, by sign-up
+// or by EnrollKey, and stays bound when the content of its record is removed.
 type Registry interface {
 	Key(keyID string) (owner, publicKey string, found bool, err error)
 	HasTopic(topicID string) (bool, error)
@@ -284,7 +294,12 @@ func validID(o op, kind store.IDKind, id string) error {
 }
 
 func (l *ledger) authorize(o op, callerID string, content proto.Message, interp *v1.Interpretation, sig *v1.Signature) error {
-	owner, publicKey, found, err := l.registry.Key(sig.GetKeyId())
+	return l.authorizeBy(l.registry, o, callerID, content, interp, sig)
+}
+
+// authorizeBy is authorize resolving the signing key through keys.
+func (l *ledger) authorizeBy(keys Registry, o op, callerID string, content proto.Message, interp *v1.Interpretation, sig *v1.Signature) error {
+	owner, publicKey, found, err := keys.Key(sig.GetKeyId())
 	if err != nil {
 		return o.wrap(err)
 	}
@@ -342,6 +357,72 @@ func (l *ledger) EnrollUser(_ context.Context, record *v1.UserSigned, publicKey,
 		return err
 	}
 	return l.put(o, keyKey, keyRecord{Owner: record.GetId(), PublicKey: publicKey})
+}
+
+// EnrollKey binds the key of record to callerID's account in the registry
+// EnrollUser binds the sign-up key in, so Authenticate and every later write
+// resolve it at once, and keeps the record for ListKeys. It runs on
+// metacensus.users, so it reads keys from its own world state and not through
+// the cross-channel registry.
+func (l *ledger) EnrollKey(_ context.Context, callerID string, record *v1.KeySigned, possession *v1.Signature) error {
+	const o = op("EnrollKey")
+	c, interp := record.GetContent(), record.GetInterpretation()
+	if err := l.authorizeBy(Local(l.kv), o, callerID, c, interp, record.GetUserSignature()); err != nil {
+		return err
+	}
+	if err := validID(o, keyIDKind, record.GetId()); err != nil {
+		return err
+	}
+	pub, err := signing.EnrolledKey(c.GetPublicKey(), possession.GetKeyId())
+	if err != nil {
+		return o.kind(store.InvalidContent, err)
+	}
+	if c.GetUserId() != callerID {
+		return o.kind(store.InvalidContent, nil)
+	}
+	if err := l.stands(o, pub, c, interp, possession); err != nil {
+		return err
+	}
+	keyKey, err := l.key(o, keyType, possession.GetKeyId())
+	if err != nil {
+		return err
+	}
+	recordKey, err := l.key(o, enrolledType, callerID, record.GetId())
+	if err != nil {
+		return err
+	}
+	byKey, err := l.key(o, enrolledByType, record.GetId())
+	if err != nil {
+		return err
+	}
+	for _, k := range []string{keyKey, byKey} {
+		if err := l.free(o, k); err != nil {
+			return err
+		}
+	}
+	if err := l.put(o, recordKey, record); err != nil {
+		return err
+	}
+	if err := l.put(o, byKey, heldBy{ID: callerID}); err != nil {
+		return err
+	}
+	return l.put(o, keyKey, keyRecord{Owner: callerID, PublicKey: c.GetPublicKey()})
+}
+
+// ListKeys returns the keys userID enrolled through EnrollKey, oldest first.
+func (l *ledger) ListKeys(_ context.Context, userID string) ([]*v1.KeySigned, error) {
+	const o = op("ListKeys")
+	if userID == "" {
+		return nil, nil
+	}
+	keys, err := list[*v1.KeySigned](l, o, enrolledType, userID)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(keys, func(a, b *v1.KeySigned) int {
+		return a.GetRecorded().AsTime().Compare(b.GetRecorded().AsTime())
+	})
+	return keys, nil
 }
 
 // Authenticate returns the owner of the first of keyIDs that is enrolled,
