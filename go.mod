@@ -8,7 +8,7 @@ require (
 	github.com/hyperledger/fabric-config v0.3.1
 	github.com/hyperledger/fabric-gateway v1.13.0
 	github.com/hyperledger/fabric-protos-go-apiv2 v0.3.7
-	github.com/metacensus/library-api v0.45.0
+	github.com/metacensus/library-api v0.45.1
 	github.com/testcontainers/testcontainers-go v0.45.0
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
