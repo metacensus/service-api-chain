@@ -77,6 +77,11 @@ type world struct {
 
 func newWorld(t *testing.T) *world { return &world{t: t, state: memkv.New()} }
 
+// credentialer is the ledger's Credential, which store.Store does not carry.
+type credentialer interface {
+	Credential(ctx context.Context, email string) (id, passwordHash string, err error)
+}
+
 func (w *world) invoke(f func(store.Store) error) error {
 	return w.state.Invoke(func(tx *memkv.Tx) error { return f(ledger.New(tx, ledger.Local(tx), policy)) })
 }

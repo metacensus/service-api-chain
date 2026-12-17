@@ -154,7 +154,7 @@ func TestStore_Credential(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := &fakeContract{out: tt.out, err: tt.err}
-			id, hash, err := storeOver(f).Credential(t.Context(), "a@b.c")
+			id, hash, err := storeOver(f).(*chainStore).Credential(t.Context(), "a@b.c")
 			assertCall(t, f, false, wire.Credential, [][]byte{[]byte("a@b.c")})
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
