@@ -302,15 +302,6 @@ func TestStore_TopicReads(t *testing.T) {
 // A login resolves the sign-up key and an enrolled key to the same owner on
 // the users channel, where the chaincode reads the keys from its own state.
 func TestStore_AuthenticateEnrolledKey(t *testing.T) {
-	// Until a library-api release adds them to store.Store.
-	type keyed interface {
-		Authenticate(ctx context.Context, keyIDs []string, challenge []byte, assertion *v1.Signature_Assertion) (string, error)
-		EnrollKey(ctx context.Context, callerID string, record *v1.KeySigned, possession *v1.Signature) error
-	}
-	s, ok := perTopic.(keyed)
-	if !ok {
-		t.Fatalf("%T has no Authenticate and EnrollKey", perTopic)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
@@ -322,7 +313,7 @@ func TestStore_AuthenticateEnrolledKey(t *testing.T) {
 	login := func(who fabrictest.Person) (string, error) {
 		challenge := []byte(fabrictest.Unique("challenge"))
 		assertion := who.Assert(t, signing.TypeGet, storetest.Origin, challenge, signing.FlagUP|signing.FlagUV)
-		return s.Authenticate(ctx, []string{who.KeyID}, challenge, assertion)
+		return perTopic.Authenticate(ctx, []string{who.KeyID}, challenge, assertion)
 	}
 	if got, err := login(ada); err != nil || got != user.GetId() {
 		t.Fatalf("sign-up key: got (%q, %v), want %q", got, err, user.GetId())
@@ -331,8 +322,8 @@ func TestStore_AuthenticateEnrolledKey(t *testing.T) {
 	content := &v1.Key{PublicKey: phone.PublicKey, CredentialId: "credential-of-" + phone.KeyID, UserId: user.GetId()}
 	interp, sig := ada.Sign(t, storetest.Origin, content)
 	_, possession := phone.Sign(t, storetest.Origin, content)
-	record := &v1.KeySigned{Id: store.NewID("key"), Recorded: timestamppb.Now(), Content: content, Interpretation: interp, UserSignature: sig}
-	if err := s.EnrollKey(ctx, user.GetId(), record, possession); err != nil {
+	record := &v1.KeySigned{Id: store.NewID(store.KeyID), Recorded: timestamppb.Now(), Content: content, Interpretation: interp, UserSignature: sig}
+	if err := perTopic.EnrollKey(ctx, user.GetId(), record, possession); err != nil {
 		t.Fatalf("EnrollKey: %v", err)
 	}
 	if got, err := login(phone); err != nil || got != user.GetId() {

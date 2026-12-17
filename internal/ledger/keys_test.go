@@ -1,7 +1,6 @@
 package ledger_test
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"testing"
@@ -18,17 +17,6 @@ import (
 	"github.com/metacensus/service-api-chain/internal/ledger/memkv"
 )
 
-// keyKind is the kind of a KeySigned's id; it becomes store.KeyID once a
-// library-api release carries it.
-const keyKind store.IDKind = "key"
-
-// keyStore is the key methods of store.Store, which a library-api release
-// adds to it.
-type keyStore interface {
-	EnrollKey(ctx context.Context, callerID string, record *v1.KeySigned, possession *v1.Signature) error
-	ListKeys(ctx context.Context, userID string) ([]*v1.KeySigned, error)
-}
-
 // enrolment drafts the enrolment of device onto owner's account, vouched for
 // by voucher and proved by device.
 func enrolment(t *testing.T, owner, voucher, device *person, id string, recorded time.Time) (*v1.KeySigned, *v1.Signature) {
@@ -41,9 +29,9 @@ func enrolment(t *testing.T, owner, voucher, device *person, id string, recorded
 
 func TestLedger_EnrollKey(t *testing.T) {
 	ada, bob, phone, tablet := newPerson(t, "ada"), newPerson(t, "bob"), newPerson(t, "phone"), newPerson(t, "tablet")
-	adaPhone, possession := enrolment(t, ada, ada, phone, store.NewID(keyKind), at.AsTime())
-	adaTablet, tabletPossession := enrolment(t, ada, ada, tablet, store.NewID(keyKind), at.AsTime())
-	bobTablet, bobPossession := enrolment(t, bob, bob, tablet, store.NewID(keyKind), at.AsTime())
+	adaPhone, possession := enrolment(t, ada, ada, phone, store.NewID(store.KeyID), at.AsTime())
+	adaTablet, tabletPossession := enrolment(t, ada, ada, tablet, store.NewID(store.KeyID), at.AsTime())
+	bobTablet, bobPossession := enrolment(t, bob, bob, tablet, store.NewID(store.KeyID), at.AsTime())
 	tabletOnPhonesID, tabletOnPhonesIDPossession := enrolment(t, ada, ada, tablet, adaPhone.GetId(), at.AsTime())
 	notAKeyID, notAKeyIDPossession := enrolment(t, ada, ada, tablet, store.NewID(store.TopicID), at.AsTime())
 
@@ -60,7 +48,7 @@ func TestLedger_EnrollKey(t *testing.T) {
 		{
 			name: "error - id held by another enrolment", caller: ada, record: tabletOnPhonesID, possession: tabletOnPhonesIDPossession, want: store.AlreadyExists,
 			given: func(w *world) {
-				w.must(func(s store.Store) error { return s.(keyStore).EnrollKey(ctx, ada.user.GetId(), adaPhone, possession) })
+				w.must(func(s store.Store) error { return s.EnrollKey(ctx, ada.user.GetId(), adaPhone, possession) })
 			},
 		},
 		{
@@ -68,7 +56,7 @@ func TestLedger_EnrollKey(t *testing.T) {
 			given: func(w *world) {
 				held := proto.Clone(adaPhone).(*v1.KeySigned)
 				held.Id = bobTablet.GetId()
-				w.must(func(s store.Store) error { return s.(keyStore).EnrollKey(ctx, ada.user.GetId(), held, possession) })
+				w.must(func(s store.Store) error { return s.EnrollKey(ctx, ada.user.GetId(), held, possession) })
 			},
 		},
 		{
@@ -82,11 +70,11 @@ func TestLedger_EnrollKey(t *testing.T) {
 		{
 			name: "success - a key the first enrolled key vouches for", caller: ada, record: adaTablet, possession: tabletPossession,
 			given: func(w *world) {
-				w.must(func(s store.Store) error { return s.(keyStore).EnrollKey(ctx, ada.user.GetId(), adaPhone, possession) })
+				w.must(func(s store.Store) error { return s.EnrollKey(ctx, ada.user.GetId(), adaPhone, possession) })
 			},
 			then: func(t *testing.T, w *world) {
 				var keys []*v1.KeySigned
-				w.must(func(s store.Store) (err error) { keys, err = s.(keyStore).ListKeys(ctx, ada.user.GetId()); return err })
+				w.must(func(s store.Store) (err error) { keys, err = s.ListKeys(ctx, ada.user.GetId()); return err })
 				if len(keys) != 2 {
 					t.Fatalf("listed %d keys, want 2", len(keys))
 				}
@@ -102,7 +90,7 @@ func TestLedger_EnrollKey(t *testing.T) {
 				tt.given(w)
 			}
 			err := w.invoke(func(s store.Store) error {
-				return s.(keyStore).EnrollKey(ctx, tt.caller.user.GetId(), tt.record, tt.possession)
+				return s.EnrollKey(ctx, tt.caller.user.GetId(), tt.record, tt.possession)
 			})
 			assertKind(t, err, tt.want)
 			if tt.then != nil {
@@ -115,10 +103,10 @@ func TestLedger_EnrollKey(t *testing.T) {
 // A key enrolled at once logs in, and signs, as its account.
 func TestLedger_EnrollKeyResolves(t *testing.T) {
 	ada, phone := newPerson(t, "ada"), newPerson(t, "phone")
-	record, possession := enrolment(t, ada, ada, phone, store.NewID(keyKind), at.AsTime())
+	record, possession := enrolment(t, ada, ada, phone, store.NewID(store.KeyID), at.AsTime())
 	w := newWorld(t)
 	w.enroll(ada)
-	w.must(func(s store.Store) error { return s.(keyStore).EnrollKey(ctx, ada.user.GetId(), record, possession) })
+	w.must(func(s store.Store) error { return s.EnrollKey(ctx, ada.user.GetId(), record, possession) })
 
 	challenge := []byte("login challenge")
 	assertion := phone.Assert(t, signing.TypeGet, storetest.Origin, challenge, signing.FlagUP|signing.FlagUV)
@@ -140,7 +128,7 @@ func TestLedger_ListKeys(t *testing.T) {
 	ada, phone, tablet := newPerson(t, "ada"), newPerson(t, "phone"), newPerson(t, "tablet")
 	earlier, later := at.AsTime(), at.AsTime().Add(time.Second)
 	// The ids sort against the order the keys were recorded in.
-	first, second := store.NewID(keyKind), store.NewID(keyKind)
+	first, second := store.NewID(store.KeyID), store.NewID(store.KeyID)
 	recordedLater, laterPossession := enrolment(t, ada, ada, phone, first, later)
 	recordedEarlier, earlierPossession := enrolment(t, ada, ada, tablet, second, earlier)
 
@@ -159,13 +147,13 @@ func TestLedger_ListKeys(t *testing.T) {
 			w := newWorld(t)
 			w.enroll(ada)
 			w.must(func(s store.Store) error {
-				return s.(keyStore).EnrollKey(ctx, ada.user.GetId(), recordedLater, laterPossession)
+				return s.EnrollKey(ctx, ada.user.GetId(), recordedLater, laterPossession)
 			})
 			w.must(func(s store.Store) error {
-				return s.(keyStore).EnrollKey(ctx, ada.user.GetId(), recordedEarlier, earlierPossession)
+				return s.EnrollKey(ctx, ada.user.GetId(), recordedEarlier, earlierPossession)
 			})
 			var got []*v1.KeySigned
-			err := w.invoke(func(s store.Store) (err error) { got, err = s.(keyStore).ListKeys(ctx, tt.userID); return err })
+			err := w.invoke(func(s store.Store) (err error) { got, err = s.ListKeys(ctx, tt.userID); return err })
 			assertKind(t, err, tt.kind)
 			ids := func(ks []*v1.KeySigned) []string {
 				return slices.Collect(func(yield func(string) bool) {
