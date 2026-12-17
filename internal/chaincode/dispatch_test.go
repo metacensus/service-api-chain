@@ -41,6 +41,8 @@ func TestDispatchRejects(t *testing.T) {
 		{name: "GetMember without the user", fn: wire.GetMember, args: wire.EncodeStrings("t")},
 		{name: "ListMemberTopics without the user", fn: wire.ListMemberTopics},
 		{name: "Credential without an email", fn: wire.Credential},
+		{name: "Authenticate with one argument", fn: wire.Authenticate, args: wire.EncodeStrings("a")},
+		{name: "Authenticate with an undecodable assertion", fn: wire.Authenticate, args: [][]byte{{0xff, 0xff}, []byte("c")}},
 		{name: "EnrollUser with two arguments", fn: wire.EnrollUser, args: wire.EncodeStrings("a", "b")},
 		{name: "EnrollUser with an undecodable record", fn: wire.EnrollUser, args: [][]byte{{0xff, 0xff}, []byte("k"), []byte("h")}},
 		{name: "CreateTopic with an undecodable record", fn: wire.CreateTopic, args: [][]byte{[]byte("u"), {0xff, 0xff}}},

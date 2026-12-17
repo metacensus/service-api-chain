@@ -22,16 +22,17 @@ import (
 )
 
 const (
-	EnrollUser  = "EnrollUser"
-	Credential  = "Credential"
-	GetUser     = "GetUser"
-	ListUsers   = "ListUsers"
-	CreateTopic = "CreateTopic"
-	GetTopic    = "GetTopic"
-	ListTopics  = "ListTopics"
-	CreateProp  = "CreateProp"
-	GetProp     = "GetProp"
-	ListProps   = "ListProps"
+	EnrollUser   = "EnrollUser"
+	Authenticate = "Authenticate"
+	Credential   = "Credential"
+	GetUser      = "GetUser"
+	ListUsers    = "ListUsers"
+	CreateTopic  = "CreateTopic"
+	GetTopic     = "GetTopic"
+	ListTopics   = "ListTopics"
+	CreateProp   = "CreateProp"
+	GetProp      = "GetProp"
+	ListProps    = "ListProps"
 
 	SetVote        = "SetVote"
 	ListVotes      = "ListVotes"
@@ -116,6 +117,28 @@ func DecodeEnrollUser(args [][]byte) (record *v1.UserSigned, publicKey, password
 		return nil, "", "", store.Errf(store.InvalidContent, "wire", fmt.Errorf("record: %w", err))
 	}
 	return record, string(args[1]), string(args[2]), nil
+}
+
+// EncodeAuthenticate carries a login: the assertion, the challenge it signs,
+// then each key id its signer may hold.
+func EncodeAuthenticate(keyIDs []string, challenge []byte, assertion *v1.Signature_Assertion) ([][]byte, error) {
+	rec, err := Record(assertion)
+	if err != nil {
+		return nil, err
+	}
+	return append([][]byte{rec, challenge}, EncodeStrings(keyIDs...)...), nil
+}
+
+func DecodeAuthenticate(args [][]byte) (keyIDs []string, challenge []byte, assertion *v1.Signature_Assertion, err error) {
+	if len(args) < 2 {
+		return nil, nil, nil, store.Errf(store.InvalidContent, "wire", fmt.Errorf("%d arguments, want at least 2", len(args)))
+	}
+	assertion = &v1.Signature_Assertion{}
+	if err := proto.Unmarshal(args[0], assertion); err != nil {
+		return nil, nil, nil, store.Errf(store.InvalidContent, "wire", fmt.Errorf("assertion: %w", err))
+	}
+	keyIDs, err = DecodeStrings(args[2:], len(args)-2)
+	return keyIDs, args[1], assertion, err
 }
 
 // EncodeUnsigned carries a write no member authors (CreatePublication,
