@@ -46,6 +46,10 @@ func TestDispatchRejects(t *testing.T) {
 		{name: "Authenticate with undecodable key ids", fn: wire.Authenticate, args: [][]byte{{0xff}, []byte("c"), nil}},
 		{name: "EnrollUser with two arguments", fn: wire.EnrollUser, args: wire.EncodeStrings("a", "b")},
 		{name: "EnrollUser with an undecodable record", fn: wire.EnrollUser, args: [][]byte{{0xff, 0xff}, []byte("k"), []byte("h")}},
+		{name: "EnrollKey with two arguments", fn: wire.EnrollKey, args: wire.EncodeStrings("u", "r")},
+		{name: "EnrollKey with an undecodable record", fn: wire.EnrollKey, args: [][]byte{[]byte("u"), {0xff, 0xff}, nil}},
+		{name: "EnrollKey with an undecodable possession", fn: wire.EnrollKey, args: [][]byte{[]byte("u"), nil, {0xff, 0xff}}},
+		{name: "ListKeys without the user", fn: wire.ListKeys},
 		{name: "CreateTopic with an undecodable record", fn: wire.CreateTopic, args: [][]byte{[]byte("u"), {0xff, 0xff}}},
 		{name: "SetVote with one argument", fn: wire.SetVote, args: wire.EncodeStrings("u")},
 	}

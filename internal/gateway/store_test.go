@@ -25,10 +25,12 @@ const (
 var (
 	errBoom = errors.New("boom")
 
-	user  = &v1.UserSigned{Id: "u1"}
-	topic = &v1.TopicSigned{Id: topicID}
-	prop  = &v1.PropSigned{Id: propID, Content: &v1.Prop{TopicId: topicID}}
-	vote  = &v1.VoteSigned{Content: &v1.Vote{TopicId: topicID, PropId: propID, UserId: "u1"}}
+	user       = &v1.UserSigned{Id: "u1"}
+	key        = &v1.KeySigned{Id: "k1", Content: &v1.Key{UserId: "u1"}}
+	possession = &v1.Signature{KeyId: "kid"}
+	topic      = &v1.TopicSigned{Id: topicID}
+	prop       = &v1.PropSigned{Id: propID, Content: &v1.Prop{TopicId: topicID}}
+	vote       = &v1.VoteSigned{Content: &v1.Vote{TopicId: topicID, PropId: propID, UserId: "u1"}}
 )
 
 func mustRecord(t *testing.T, m proto.Message) []byte {
@@ -70,6 +72,13 @@ func assertKind(t *testing.T, err error, want store.Kind) {
 	}
 }
 
+// keyStore is the key methods of store.Store, which a library-api release
+// adds to it.
+type keyStore interface {
+	EnrollKey(ctx context.Context, callerID string, record *v1.KeySigned, possession *v1.Signature) error
+	ListKeys(ctx context.Context, userID string) ([]*v1.KeySigned, error)
+}
+
 func TestStore_Writes(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -83,6 +92,14 @@ func TestStore_Writes(t *testing.T) {
 			call:   func(s store.Store) error { return s.EnrollUser(t.Context(), user, "pub", "hash") },
 			wantArgs: func(t *testing.T) [][]byte {
 				return [][]byte{mustRecord(t, user), []byte("pub"), []byte("hash")}
+			},
+		},
+		{
+			name:   "success - EnrollKey",
+			method: wire.EnrollKey,
+			call:   func(s store.Store) error { return s.(keyStore).EnrollKey(t.Context(), "u1", key, possession) },
+			wantArgs: func(t *testing.T) [][]byte {
+				return [][]byte{[]byte("u1"), mustRecord(t, key), mustRecord(t, possession)}
 			},
 		},
 		{

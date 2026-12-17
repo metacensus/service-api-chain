@@ -56,6 +56,42 @@ func TestEnrollUser(t *testing.T) {
 	}
 }
 
+func TestEnrollKey(t *testing.T) {
+	key := &v1.KeySigned{Id: "k1", Content: &v1.Key{UserId: "u1"}}
+	possession := &v1.Signature{KeyId: "kid"}
+	good, err := EncodeEnrollKey("u1", key, possession)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name    string
+		args    [][]byte
+		wantErr bool
+	}{
+		{name: "success - round trip", args: good},
+		{name: "error - too few arguments", args: good[:2], wantErr: true},
+		{name: "error - record is not proto", args: [][]byte{good[0], {0xff}, good[2]}, wantErr: true},
+		{name: "error - possession is not proto", args: [][]byte{good[0], good[1], {0xff}}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			caller, rec, poss, err := DecodeEnrollKey(tt.args)
+			if tt.wantErr {
+				if got := store.KindOf(err); got != store.InvalidContent {
+					t.Fatalf("err = %v (Kind %q); want Kind %q", err, got, store.InvalidContent)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if caller != "u1" || !proto.Equal(rec, key) || !proto.Equal(poss, possession) {
+				t.Fatalf("got (%q, %v, %v)", caller, rec, poss)
+			}
+		})
+	}
+}
+
 func TestAuthenticate(t *testing.T) {
 	assertion := &v1.Signature_Assertion{Signature: "sig"}
 	good, err := EncodeAuthenticate([]string{"k1", "k2"}, []byte("c"), assertion)
