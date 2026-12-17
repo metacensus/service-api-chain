@@ -16,6 +16,7 @@ import (
 
 	"github.com/metacensus/service-api-chain/internal/chaincode"
 	"github.com/metacensus/service-api-chain/internal/channels"
+	"github.com/metacensus/service-api-chain/internal/fabrictest"
 	"github.com/metacensus/service-api-chain/internal/ledger/memkv"
 	"github.com/metacensus/service-api-chain/internal/wire"
 )
@@ -142,5 +143,41 @@ func TestStore_FindPublicationByIdentifiers(t *testing.T) {
 
 	if _, err := s.FindPublicationByIdentifiers(ctx, nil); store.KindOf(err) != store.NotFound {
 		t.Errorf("empty list: Kind = %q, want NotFound: %v", store.KindOf(err), err)
+	}
+}
+
+func TestNetwork_Authenticate(t *testing.T) {
+	n := newNetwork()
+	s := newStore(n.contract, n.create)
+	ada, eve := fabrictest.NewPerson(t), fabrictest.NewPerson(t)
+	id := store.NewID(store.UserID)
+	if err := s.EnrollUser(t.Context(), ada.User(t, storetest.Origin, id, "ada@example.invalid"), ada.PublicKey, "hash"); err != nil {
+		t.Fatal(err)
+	}
+	challenge := []byte("login challenge")
+	const verified = signing.FlagUP | signing.FlagUV
+	tests := []struct {
+		name     string
+		keyIDs   []string
+		signer   fabrictest.Person
+		flags    byte
+		want     string
+		wantKind store.Kind
+	}{
+		{name: "success - enrolled key", keyIDs: []string{eve.KeyID, ada.KeyID}, signer: ada, flags: verified, want: id},
+		{name: "error - unknown key", keyIDs: []string{eve.KeyID}, signer: eve, flags: verified, wantKind: store.Unauthenticated},
+		{name: "error - no user verification", keyIDs: []string{ada.KeyID}, signer: ada, flags: signing.FlagUP, wantKind: store.Unauthenticated},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertion := tt.signer.Assert(t, signing.TypeGet, storetest.Origin, challenge, tt.flags)
+			got, err := s.(*chainStore).Authenticate(t.Context(), tt.keyIDs, challenge, assertion)
+			if k := store.KindOf(err); k != tt.wantKind {
+				t.Fatalf("Kind = %q (err %v), want %q", k, err, tt.wantKind)
+			}
+			if got != tt.want {
+				t.Errorf("user = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

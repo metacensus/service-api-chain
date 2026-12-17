@@ -59,6 +59,17 @@ func (p Person) Sign(t *testing.T, origin string, content proto.Message) (*v1.In
 	return interp, &v1.Signature{KeyId: p.KeyID, Time: at, Assertion: assertion}
 }
 
+// Assert signs challenge as the key's authenticator would, with the clientData
+// type and the flags authData carries.
+func (p Person) Assert(t *testing.T, typ, origin string, challenge []byte, flags byte) *v1.Signature_Assertion {
+	t.Helper()
+	assertion, err := signing.Assert(p.key, challenge, signing.AuthenticatorData(storetest.RPID, flags), signing.ClientData{Type: typ, Origin: origin})
+	if err != nil {
+		t.Fatalf("assert: %v", err)
+	}
+	return assertion
+}
+
 func (p Person) User(t *testing.T, origin, id, email string) *v1.UserSigned {
 	t.Helper()
 	content := &v1.User{Name: "Integration", Email: email, Country: "GB"}

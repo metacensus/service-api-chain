@@ -167,6 +167,36 @@ func TestStore_Credential(t *testing.T) {
 	}
 }
 
+func TestStore_Authenticate(t *testing.T) {
+	assertion := &v1.Signature_Assertion{Signature: "sig"}
+	tests := []struct {
+		name     string
+		out      []byte
+		err      error
+		wantID   string
+		wantKind store.Kind
+		wantErr  bool
+	}{
+		{name: "success - the owner", out: []byte("u1"), wantID: "u1"},
+		{name: "error - unauthenticated from the chaincode", err: statusWithDetails(t, codes.Aborted, wire.ErrorMessage(store.Unauthenticated)), wantKind: store.Unauthenticated, wantErr: true},
+		{name: "error - unclassified", err: errBoom, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeContract{out: tt.out, err: tt.err}
+			id, err := storeOver(f).(*chainStore).Authenticate(t.Context(), []string{"k1", "k2"}, []byte("c"), assertion)
+			assertCall(t, f, false, wire.Authenticate, [][]byte{wire.EncodeList(wire.EncodeStrings("k1", "k2")), []byte("c"), mustRecord(t, assertion)})
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			assertKind(t, err, tt.wantKind)
+			if id != tt.wantID {
+				t.Errorf("got %q, want %q", id, tt.wantID)
+			}
+		})
+	}
+}
+
 type getCase[R proto.Message] struct {
 	name   string
 	method string

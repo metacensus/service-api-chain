@@ -24,6 +24,13 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 			return nil, err
 		}
 		return nil, s.EnrollUser(ctx, record, publicKey, hash)
+	case wire.Authenticate:
+		keyIDs, challenge, assertion, err := wire.DecodeAuthenticate(args)
+		if err != nil {
+			return nil, err
+		}
+		userID, err := s.Authenticate(ctx, keyIDs, challenge, assertion)
+		return []byte(userID), err
 	case wire.CreateTopic:
 		return write(ctx, args, &v1.TopicSigned{}, s.CreateTopic)
 	case wire.CreateProp:

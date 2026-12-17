@@ -56,6 +56,43 @@ func TestEnrollUser(t *testing.T) {
 	}
 }
 
+func TestAuthenticate(t *testing.T) {
+	assertion := &v1.Signature_Assertion{Signature: "sig"}
+	good, err := EncodeAuthenticate([]string{"k1", "k2"}, []byte("c"), assertion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name    string
+		args    [][]byte
+		keyIDs  []string
+		wantErr bool
+	}{
+		{name: "success - round trip", args: good, keyIDs: []string{"k1", "k2"}},
+		{name: "success - no key ids", args: [][]byte{nil, good[1], good[2]}},
+		{name: "error - too few arguments", args: good[:2], wantErr: true},
+		{name: "error - key ids are not a list", args: [][]byte{{0xff}, good[1], good[2]}, wantErr: true},
+		{name: "error - assertion is not proto", args: [][]byte{good[0], good[1], {0xff}}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ids, challenge, got, err := DecodeAuthenticate(tt.args)
+			if tt.wantErr {
+				if k := store.KindOf(err); k != store.InvalidContent {
+					t.Fatalf("err = %v (Kind %q); want Kind %q", err, k, store.InvalidContent)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !proto.Equal(got, assertion) || string(challenge) != "c" || !slices.Equal(ids, tt.keyIDs) {
+				t.Fatalf("got (%v, %q, %v)", got, challenge, ids)
+			}
+		})
+	}
+}
+
 func TestWrite(t *testing.T) {
 	good, err := EncodeWrite("caller", topic())
 	if err != nil {

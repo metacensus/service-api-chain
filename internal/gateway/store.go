@@ -48,6 +48,19 @@ func (s *chainStore) EnrollUser(ctx context.Context, record *v1.UserSigned, publ
 	return s.submit(ctx, on(channels.Users), wire.EnrollUser, args)
 }
 
+// Authenticate evaluates the login on metacensus.users, where the keys live.
+func (s *chainStore) Authenticate(ctx context.Context, keyIDs []string, challenge []byte, assertion *v1.Signature_Assertion) (string, error) {
+	args, err := wire.EncodeAuthenticate(keyIDs, challenge, assertion)
+	if err != nil {
+		return "", failure(wire.Authenticate, err)
+	}
+	out, err := s.contract(channels.Users).Evaluate(ctx, wire.Authenticate, args)
+	if err != nil {
+		return "", failure(wire.Authenticate, err)
+	}
+	return string(out), nil
+}
+
 // CreateTopic provisions the topic's channel before the record, so a listed
 // topic takes a prop at once (storetest relies on it). A refused record
 // strands its channel.

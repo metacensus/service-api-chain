@@ -344,6 +344,32 @@ func (l *ledger) EnrollUser(_ context.Context, record *v1.UserSigned, publicKey,
 	return l.put(o, keyKey, keyRecord{Owner: record.GetId(), PublicKey: publicKey})
 }
 
+// Authenticate returns the owner of the first of keyIDs that is enrolled,
+// when assertion stands as a login under challenge. It writes nothing. No
+// enrolled key and an assertion that fails answer with the same Kind,
+// Unauthenticated; the cause stays in logs.
+func (l *ledger) Authenticate(_ context.Context, keyIDs []string, challenge []byte, assertion *v1.Signature_Assertion) (string, error) {
+	const o = op("Authenticate")
+	for _, keyID := range keyIDs {
+		owner, publicKey, found, err := l.registry.Key(keyID)
+		if err != nil {
+			return "", o.wrap(err)
+		}
+		if !found {
+			continue
+		}
+		pub, err := signing.DecodePublicKey(publicKey)
+		if err != nil {
+			return "", o.wrap(err)
+		}
+		if err := signing.VerifyAssertion(pub, assertion, challenge, l.policy); err != nil {
+			return "", o.kind(store.Unauthenticated, err)
+		}
+		return owner, nil
+	}
+	return "", o.kind(store.Unauthenticated, nil)
+}
+
 func (l *ledger) Credential(_ context.Context, email string) (string, string, error) {
 	const o = op("Credential")
 	k, err := l.key(o, emailType, email)
