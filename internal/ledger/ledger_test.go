@@ -69,7 +69,7 @@ func TestLedger_Reads(t *testing.T) {
 		name string
 		read func(s store.Store) error
 	}{
-		{name: "error - Credential email the world state cannot hold", read: func(s store.Store) error { _, _, err := s.Credential(ctx, unholdable); return err }},
+		{name: "error - Credential email the world state cannot hold", read: func(s store.Store) error { _, _, err := s.(credentialer).Credential(ctx, unholdable); return err }},
 		{name: "error - GetUser id the world state cannot hold", read: func(s store.Store) error { _, err := s.GetUser(ctx, unholdable); return err }},
 		{name: "error - GetTopic id the world state cannot hold", read: func(s store.Store) error { _, err := s.GetTopic(ctx, unholdable); return err }},
 		{name: "error - GetProp topic the world state cannot hold", read: func(s store.Store) error { _, err := s.GetProp(ctx, unholdable, "p"); return err }},
@@ -278,7 +278,10 @@ func TestLedger_BackendFailures(t *testing.T) {
 		{name: "error - ListUsers over a failing KV", kv: failing, call: func(s store.Store) error { _, err := s.ListUsers(ctx); return err }},
 		{name: "error - EnrollUser over a failing KV", kv: failing, call: func(s store.Store) error { return s.EnrollUser(ctx, ada.user, ada.PublicKey, ada.hash) }},
 		{name: "error - GetUser over a stored record that is not the contract's JSON", kv: corrupt("user", "ada"), call: func(s store.Store) error { _, err := s.GetUser(ctx, "ada"); return err }},
-		{name: "error - Credential over a stored email record that is not JSON", kv: corrupt("email", "ada@example.test"), call: func(s store.Store) error { _, _, err := s.Credential(ctx, "ada@example.test"); return err }},
+		{name: "error - Credential over a stored email record that is not JSON", kv: corrupt("email", "ada@example.test"), call: func(s store.Store) error {
+			_, _, err := s.(credentialer).Credential(ctx, "ada@example.test")
+			return err
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

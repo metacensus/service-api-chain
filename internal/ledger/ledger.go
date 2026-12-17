@@ -347,11 +347,14 @@ func (l *ledger) EnrollUser(_ context.Context, record *v1.UserSigned, publicKey,
 // Authenticate returns the owner of the first of keyIDs that is enrolled,
 // when assertion stands as a login under challenge. It writes nothing. No
 // enrolled key and an assertion that fails answer with the same Kind,
-// Unauthenticated; the cause stays in logs.
+// Unauthenticated; the cause stays in logs. It runs on metacensus.users, so it
+// reads keys from its own world state and not through the cross-channel
+// registry.
 func (l *ledger) Authenticate(_ context.Context, keyIDs []string, challenge []byte, assertion *v1.Signature_Assertion) (string, error) {
 	const o = op("Authenticate")
+	keys := Local(l.kv)
 	for _, keyID := range keyIDs {
-		owner, publicKey, found, err := l.registry.Key(keyID)
+		owner, publicKey, found, err := keys.Key(keyID)
 		if err != nil {
 			return "", o.wrap(err)
 		}

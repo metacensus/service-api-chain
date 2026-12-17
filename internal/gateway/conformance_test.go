@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -74,7 +75,7 @@ func (n *network) invoke(channel, name string, args [][]byte) (out []byte, err e
 		return nil, noSuchChannel(channel)
 	}
 	err = state.Invoke(func(tx *memkv.Tx) (err error) {
-		out, err = chaincode.Dispatch(tx, chaincode.Remote(n.query), policy, name, args)
+		out, err = chaincode.Dispatch(tx, chaincode.Remote(n.queryFrom(channel)), policy, name, args)
 		return err
 	})
 	if err != nil {
@@ -83,9 +84,17 @@ func (n *network) invoke(channel, name string, args [][]byte) (out []byte, err e
 	return out, nil
 }
 
-func (n *network) query(channel, fn string, args ...string) ([]byte, error) {
-	tx := n.state(channel).Begin()
-	return chaincode.Dispatch(tx, chaincode.Remote(n.query), policy, fn, wire.EncodeStrings(args...))
+// queryFrom is the cross-channel query of a chaincode running on channel. A
+// chaincode cannot invoke itself on the channel it runs on, so a query of that
+// channel is refused.
+func (n *network) queryFrom(channel string) func(channel, fn string, args ...string) ([]byte, error) {
+	return func(target, fn string, args ...string) ([]byte, error) {
+		if target == channel {
+			return nil, fmt.Errorf("%s on %s: cannot query the channel it runs on", fn, target)
+		}
+		tx := n.state(target).Begin()
+		return chaincode.Dispatch(tx, chaincode.Remote(n.queryFrom(target)), policy, fn, wire.EncodeStrings(args...))
+	}
 }
 
 func peerError(err error) error {
