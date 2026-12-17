@@ -6,6 +6,7 @@ package integration
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"log"
@@ -21,6 +22,7 @@ import (
 	"github.com/metacensus/library-api/go/contract"
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
 	"github.com/metacensus/library-api/go/server/routes"
+	"github.com/metacensus/library-api/go/signing"
 	"github.com/metacensus/library-api/go/store/storetest"
 
 	"github.com/metacensus/service-api-chain/internal/channels"
@@ -166,20 +168,26 @@ func TestImages_Serve(t *testing.T) {
 	t.Run("success - sign up, log in, then a topic, a prop and a vote", func(t *testing.T) {
 		me := fabrictest.NewPerson(t)
 		email := fabrictest.Unique("ada") + "@" + storetest.RPID
-		const password = "correct horse battery staple"
 
 		user := &v1.User{Name: "Ada", Email: email, Country: "GB"}
 		interp, sig := me.Sign(t, appOrigin, user)
 		var signedUp v1.Session
 		api.call(http.MethodPost, "/signup", "", &v1.SignUpRequest{
-			Content: user, Password: password, Interpretation: interp, PublicKey: me.PublicKey, UserSignature: sig,
+			Content: user, Interpretation: interp, PublicKey: me.PublicKey, UserSignature: sig,
 		}, &signedUp)
 		if signedUp.GetToken() == "" {
 			t.Fatal("sign-up returned no access token")
 		}
 
 		var session v1.Session
-		api.call(http.MethodPost, "/login", "", &v1.LoginRequest{Email: email, Password: password}, &session)
+		var challenge v1.LoginChallenge
+		api.call(http.MethodPost, "/login-challenge", "", &v1.LoginChallengeCreateRequest{}, &challenge)
+		raw, err := base64.RawURLEncoding.DecodeString(challenge.GetChallenge())
+		if err != nil {
+			t.Fatalf("decode the login challenge: %v", err)
+		}
+		assertion := me.Assert(t, signing.TypeGet, appOrigin, raw, signing.FlagUP|signing.FlagUV)
+		api.call(http.MethodPost, "/login", "", &v1.LoginRequest{Assertion: assertion}, &session)
 		token := session.GetToken()
 		if token == "" {
 			t.Fatal("login returned no access token")
