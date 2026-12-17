@@ -6,8 +6,10 @@
 // A transaction is named for the store.Store method it carries and takes that
 // method's arguments in order, without ctx: a record as Record encodes it, a
 // list of records as EncodeRecords encodes it, anything else as a UTF-8
-// string. A read answers with one Record, a list with EncodeRecords, and
-// Credential with an EncodeList of [id, passwordHash].
+// string; a list of strings as an EncodeList of them, and a challenge as its
+// raw bytes. A read answers with one Record, a list with EncodeRecords,
+// Credential with an EncodeList of [id, passwordHash], and Authenticate with
+// the user id as bare UTF-8.
 package wire
 
 import (
@@ -119,26 +121,36 @@ func DecodeEnrollUser(args [][]byte) (record *v1.UserSigned, publicKey, password
 	return record, string(args[1]), string(args[2]), nil
 }
 
-// EncodeAuthenticate carries a login: the assertion, the challenge it signs,
-// then each key id its signer may hold.
+// EncodeAuthenticate carries a login in Authenticate's argument order: the key
+// ids as one EncodeList, the challenge as raw bytes, the assertion as Record
+// encodes it.
 func EncodeAuthenticate(keyIDs []string, challenge []byte, assertion *v1.Signature_Assertion) ([][]byte, error) {
 	rec, err := Record(assertion)
 	if err != nil {
 		return nil, err
 	}
-	return append([][]byte{rec, challenge}, EncodeStrings(keyIDs...)...), nil
+	return [][]byte{EncodeList(EncodeStrings(keyIDs...)), challenge, rec}, nil
 }
 
+// DecodeAuthenticate is EncodeAuthenticate's inverse; an argument it cannot
+// read is InvalidContent.
 func DecodeAuthenticate(args [][]byte) (keyIDs []string, challenge []byte, assertion *v1.Signature_Assertion, err error) {
-	if len(args) < 2 {
-		return nil, nil, nil, store.Errf(store.InvalidContent, "wire", fmt.Errorf("%d arguments, want at least 2", len(args)))
+	if err := arity(args, 3); err != nil {
+		return nil, nil, nil, err
+	}
+	items, err := DecodeList(args[0])
+	if err != nil {
+		return nil, nil, nil, store.Errf(store.InvalidContent, "wire", fmt.Errorf("key ids: %w", err))
+	}
+	keyIDs = make([]string, len(items))
+	for i, it := range items {
+		keyIDs[i] = string(it)
 	}
 	assertion = &v1.Signature_Assertion{}
-	if err := proto.Unmarshal(args[0], assertion); err != nil {
+	if err := proto.Unmarshal(args[2], assertion); err != nil {
 		return nil, nil, nil, store.Errf(store.InvalidContent, "wire", fmt.Errorf("assertion: %w", err))
 	}
-	keyIDs, err = DecodeStrings(args[2:], len(args)-2)
-	return keyIDs, args[1], assertion, err
+	return keyIDs, args[1], assertion, nil
 }
 
 // EncodeUnsigned carries a write no member authors (CreatePublication,

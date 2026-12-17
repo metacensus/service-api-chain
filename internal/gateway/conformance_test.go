@@ -170,7 +170,7 @@ func TestNetwork_Authenticate(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assertion := tt.signer.Assert(t, storetest.Origin, challenge, tt.flags)
+			assertion := tt.signer.Assert(t, signing.TypeGet, storetest.Origin, challenge, tt.flags)
 			got, err := s.(*chainStore).Authenticate(t.Context(), tt.keyIDs, challenge, assertion)
 			if k := store.KindOf(err); k != tt.wantKind {
 				t.Fatalf("Kind = %q (err %v), want %q", k, err, tt.wantKind)

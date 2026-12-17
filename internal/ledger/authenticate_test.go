@@ -23,6 +23,8 @@ func TestLedger_Authenticate(t *testing.T) {
 		challenge []byte // what the signer signs
 		origin    string
 		flags     byte
+		nilAssert bool
+		typ       string
 		want      string
 		wantKind  store.Kind
 	}{
@@ -33,6 +35,9 @@ func TestLedger_Authenticate(t *testing.T) {
 		{name: "error - wrong origin", keyIDs: []string{ada.KeyID}, signer: ada, challenge: challenge, origin: "https://other.invalid", flags: verified, wantKind: store.Unauthenticated},
 		{name: "error - no user verification", keyIDs: []string{ada.KeyID}, signer: ada, challenge: challenge, origin: storetest.Origin, flags: signing.FlagUP, wantKind: store.Unauthenticated},
 		{name: "error - signed by another enrolled key", keyIDs: []string{ada.KeyID}, signer: bob, challenge: challenge, origin: storetest.Origin, flags: verified, wantKind: store.Unauthenticated},
+		{name: "error - nil assertion", keyIDs: []string{ada.KeyID}, signer: ada, challenge: challenge, nilAssert: true, wantKind: store.Unauthenticated},
+		{name: "error - assertion of another type", keyIDs: []string{ada.KeyID}, signer: ada, challenge: challenge, origin: storetest.Origin, flags: verified, typ: "webauthn.create", wantKind: store.Unauthenticated},
+		{name: "error - the first enrolled id fails and the second would stand", keyIDs: []string{ada.KeyID, bob.KeyID}, signer: bob, challenge: challenge, origin: storetest.Origin, flags: verified, wantKind: store.Unauthenticated},
 		{name: "success - enrolled key", keyIDs: []string{ada.KeyID}, signer: ada, challenge: challenge, origin: storetest.Origin, flags: verified, want: ada.user.GetId()},
 		{name: "success - the second of two ids is enrolled", keyIDs: []string{stranger.KeyID, bob.KeyID}, signer: bob, challenge: challenge, origin: storetest.Origin, flags: verified, want: bob.user.GetId()},
 	}
@@ -41,7 +46,14 @@ func TestLedger_Authenticate(t *testing.T) {
 			w := newWorld(t)
 			w.enroll(ada)
 			w.enroll(bob)
-			assertion := tt.signer.Assert(t, tt.origin, tt.challenge, tt.flags)
+			typ := tt.typ
+			if typ == "" {
+				typ = signing.TypeGet
+			}
+			assertion := tt.signer.Assert(t, typ, tt.origin, tt.challenge, tt.flags)
+			if tt.nilAssert {
+				assertion = nil
+			}
 			var got string
 			err := w.state.Invoke(func(tx *memkv.Tx) (err error) {
 				got, err = ledger.New(tx, ledger.Local(tx), policy).Authenticate(ctx, tt.keyIDs, challenge, assertion)

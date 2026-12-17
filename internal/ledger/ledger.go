@@ -345,9 +345,9 @@ func (l *ledger) EnrollUser(_ context.Context, record *v1.UserSigned, publicKey,
 }
 
 // Authenticate returns the owner of the first of keyIDs that is enrolled,
-// when assertion stands as a login under challenge. It writes nothing. An
-// unenrolled list and an assertion that fails answer alike, so nothing
-// reveals which keys exist.
+// when assertion stands as a login under challenge. It writes nothing. No
+// enrolled key and an assertion that fails answer with the same Kind,
+// Unauthenticated; the cause stays in logs.
 func (l *ledger) Authenticate(_ context.Context, keyIDs []string, challenge []byte, assertion *v1.Signature_Assertion) (string, error) {
 	const o = op("Authenticate")
 	for _, keyID := range keyIDs {

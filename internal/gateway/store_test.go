@@ -185,7 +185,7 @@ func TestStore_Authenticate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := &fakeContract{out: tt.out, err: tt.err}
 			id, err := storeOver(f).(*chainStore).Authenticate(t.Context(), []string{"k1", "k2"}, []byte("c"), assertion)
-			assertCall(t, f, false, wire.Authenticate, [][]byte{mustRecord(t, assertion), []byte("c"), []byte("k1"), []byte("k2")})
+			assertCall(t, f, false, wire.Authenticate, [][]byte{wire.EncodeList(wire.EncodeStrings("k1", "k2")), []byte("c"), mustRecord(t, assertion)})
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
 			}

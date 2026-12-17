@@ -69,9 +69,10 @@ func TestAuthenticate(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "success - round trip", args: good, keyIDs: []string{"k1", "k2"}},
-		{name: "success - no key ids", args: good[:2]},
-		{name: "error - too few arguments", args: good[:1], wantErr: true},
-		{name: "error - assertion is not proto", args: [][]byte{{0xff}, good[1]}, wantErr: true},
+		{name: "success - no key ids", args: [][]byte{nil, good[1], good[2]}},
+		{name: "error - too few arguments", args: good[:2], wantErr: true},
+		{name: "error - key ids are not a list", args: [][]byte{{0xff}, good[1], good[2]}, wantErr: true},
+		{name: "error - assertion is not proto", args: [][]byte{good[0], good[1], {0xff}}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
