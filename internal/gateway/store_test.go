@@ -72,13 +72,6 @@ func assertKind(t *testing.T, err error, want store.Kind) {
 	}
 }
 
-// keyStore is the key methods of store.Store, which a library-api release
-// adds to it.
-type keyStore interface {
-	EnrollKey(ctx context.Context, callerID string, record *v1.KeySigned, possession *v1.Signature) error
-	ListKeys(ctx context.Context, userID string) ([]*v1.KeySigned, error)
-}
-
 func TestStore_Writes(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -97,7 +90,7 @@ func TestStore_Writes(t *testing.T) {
 		{
 			name:   "success - EnrollKey",
 			method: wire.EnrollKey,
-			call:   func(s store.Store) error { return s.(keyStore).EnrollKey(t.Context(), "u1", key, possession) },
+			call:   func(s store.Store) error { return s.EnrollKey(t.Context(), "u1", key, possession) },
 			wantArgs: func(t *testing.T) [][]byte {
 				return [][]byte{[]byte("u1"), mustRecord(t, key), mustRecord(t, possession)}
 			},

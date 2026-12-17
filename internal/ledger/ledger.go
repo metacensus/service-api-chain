@@ -54,10 +54,6 @@ const (
 	includesType    = "includes"
 )
 
-// keyIDKind is the kind of a KeySigned's id, `key:<UUIDv7>`; it becomes store.KeyID
-// once a library-api release carries it.
-const keyIDKind store.IDKind = "key"
-
 // heldBy indexes an identifier, under its scheme's object type, to the
 // publication or version holding it, a (topic, publication) pair to the
 // paper including it, and an enrolled key's record id to its owner.
@@ -370,7 +366,7 @@ func (l *ledger) EnrollKey(_ context.Context, callerID string, record *v1.KeySig
 	if err := l.authorizeBy(Local(l.kv), o, callerID, c, interp, record.GetUserSignature()); err != nil {
 		return err
 	}
-	if err := validID(o, keyIDKind, record.GetId()); err != nil {
+	if err := validID(o, store.KeyID, record.GetId()); err != nil {
 		return err
 	}
 	pub, err := signing.EnrolledKey(c.GetPublicKey(), possession.GetKeyId())
