@@ -5,6 +5,9 @@ const defaultPort = 3001
 type Service struct {
 	Port   int
 	Fabric Fabric
+	// AllowedOrigins are the WebAuthn origins a user signature may name: the
+	// chaincode's, which the device links' possession is held to as well.
+	AllowedOrigins []string
 }
 
 // Fabric is how the API reaches its store: the peer to dial, the identity to
@@ -53,6 +56,8 @@ func LoadService(getenv func(string) string) (Service, error) {
 		KeyFile:       r.required("FABRIC_KEY"),
 		Chaincode:     r.required("FABRIC_CHAINCODE"),
 	}
+
+	s.AllowedOrigins = r.origins("ALLOWED_ORIGINS")
 
 	if err := r.err(); err != nil {
 		return Service{}, err

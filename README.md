@@ -1,6 +1,6 @@
 # service-api-chain
 
-The MetaCensus API over Hyperledger Fabric. It implements [`metacensus/library-api`](https://github.com/metacensus/library-api)'s persistence port, `store.Store`, and serves it through that module's shared server, `go/service`. Its sibling, [`service-api-standard`](https://github.com/metacensus/service-api-standard), serves the same contract over Postgres.
+The MetaCensus API over Hyperledger Fabric. It implements [`metacensus/library-api`](https://github.com/metacensus/library-api)'s persistence port, `store.Store`, and serves it through that module's shared server, `go/service`. It also implements the optional `store.DeviceLinks` port, in the API's memory (`internal/devicelinks`): the links are unsigned and are short-lived (the lifetime `go/service` sets), so they never reach Fabric, and the API runs as one replica. Its sibling, [`service-api-standard`](https://github.com/metacensus/service-api-standard), serves the same contract over Postgres.
 
 The store spans two deployables, built from this one module:
 
@@ -27,6 +27,7 @@ The API:
 | `FABRIC_PEER_AUTHORITY` | Optional gRPC authority / TLS server name override. |
 | `FABRIC_MSP_ID`, `FABRIC_CERT`, `FABRIC_KEY` | The identity every transaction is submitted under: its MSP and PEM cert and key paths. |
 | `FABRIC_CHAINCODE` | The chaincode's name on every channel. |
+| `ALLOWED_ORIGINS` | Must equal the chaincode's `ALLOWED_ORIGINS` below; a device link's possession is held to the same origins. |
 | `PORT` | Default `3001`. |
 
 The chaincode:

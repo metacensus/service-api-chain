@@ -1,10 +1,5 @@
 package config
 
-import (
-	"net/url"
-	"strings"
-)
-
 type Chaincode struct {
 	ID      string
 	Address string
@@ -32,16 +27,7 @@ func LoadChaincode(getenv func(string) string) (Chaincode, error) {
 		Plaintext:       r.optional("CHAINCODE_PLAINTEXT") == "1",
 	}
 
-	if raw := r.required("ALLOWED_ORIGINS"); raw != "" {
-		for _, o := range strings.Split(raw, ",") {
-			o = strings.TrimSpace(o)
-			if !isOrigin(o) {
-				r.problemf("ALLOWED_ORIGINS entry %q must be an origin, scheme://host[:port] with no path", o)
-				continue
-			}
-			c.AllowedOrigins = append(c.AllowedOrigins, o)
-		}
-	}
+	c.AllowedOrigins = r.origins("ALLOWED_ORIGINS")
 
 	tls := c.TLSCertFile != "" || c.TLSKeyFile != ""
 	switch {
@@ -59,9 +45,4 @@ func LoadChaincode(getenv func(string) string) (Chaincode, error) {
 		return Chaincode{}, err
 	}
 	return c, nil
-}
-
-func isOrigin(s string) bool {
-	u, err := url.Parse(s)
-	return err == nil && u.Scheme+"://"+u.Host == s && u.Hostname() != ""
 }
