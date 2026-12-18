@@ -7,10 +7,14 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/metacensus/library-api/go/service"
+	"github.com/metacensus/library-api/go/signing"
+	"github.com/metacensus/library-api/go/store"
 
 	"github.com/metacensus/service-api-chain/internal/config"
+	"github.com/metacensus/service-api-chain/internal/devicelinks"
 	"github.com/metacensus/service-api-chain/internal/gateway"
 )
 
@@ -41,5 +45,16 @@ func run(logger *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	return service.New(service.Config{Store: st}).Serve(ctx, cfg.Port, logger)
+	return service.New(serviceConfig(st, cfg, time.Now)).Serve(ctx, cfg.Port, logger)
+}
+
+// serviceConfig holds device links in this process's memory, read against the
+// clock the service stamps with and held to the policy the chaincode holds a
+// user's signature to.
+func serviceConfig(st store.Store, cfg config.Service, now func() time.Time) service.Config {
+	return service.Config{
+		Store:       st,
+		Now:         now,
+		DeviceLinks: devicelinks.New(now, signing.ParticipantPolicy(cfg.AllowedOrigins...)),
+	}
 }

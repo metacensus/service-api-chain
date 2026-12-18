@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -61,4 +62,27 @@ func (r *reader) port(key string, fallback int) int {
 		return fallback
 	}
 	return n
+}
+
+// origins reads a required comma-separated list of WebAuthn origins.
+func (r *reader) origins(key string) []string {
+	raw := r.required(key)
+	if raw == "" {
+		return nil
+	}
+	var out []string
+	for _, o := range strings.Split(raw, ",") {
+		o = strings.TrimSpace(o)
+		if !isOrigin(o) {
+			r.problemf("%s entry %q must be an origin, scheme://host[:port] with no path", key, o)
+			continue
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+func isOrigin(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme+"://"+u.Host == s && u.Hostname() != ""
 }

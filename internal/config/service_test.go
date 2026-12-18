@@ -9,6 +9,7 @@ var serviceBase = map[string]string{
 	"FABRIC_CERT":          "/id/cert.pem",
 	"FABRIC_KEY":           "/id/key.pem",
 	"FABRIC_CHAINCODE":     "store",
+	"ALLOWED_ORIGINS":      "https://app.example",
 }
 
 func TestLoadService(t *testing.T) {
@@ -24,7 +25,7 @@ func TestLoadService(t *testing.T) {
 				PeerEndpoint: "peer.example:7051", PeerTLSCAFile: "/certs/ca.pem",
 				MSPID: "Org1MSP", CertFile: "/id/cert.pem", KeyFile: "/id/key.pem",
 				Chaincode: "store",
-			}},
+			}, AllowedOrigins: []string{"https://app.example"}},
 		},
 		{
 			name:     "success - explicit port, authority and trimmed values",
@@ -33,7 +34,7 @@ func TestLoadService(t *testing.T) {
 				PeerEndpoint: "peer.example:7051", PeerTLSCAFile: "/certs/ca.pem", PeerAuthority: "peer0.org1",
 				MSPID: "Org1MSP", CertFile: "/id/cert.pem", KeyFile: "/id/key.pem",
 				Chaincode: "store",
-			}},
+			}, AllowedOrigins: []string{"https://app.example"}},
 		},
 		{
 			name:     "success - plaintext only when asked for",
@@ -42,7 +43,26 @@ func TestLoadService(t *testing.T) {
 				PeerEndpoint: "peer.example:7051",
 				MSPID:        "Org1MSP", CertFile: "/id/cert.pem", KeyFile: "/id/key.pem",
 				Chaincode: "store",
-			}},
+			}, AllowedOrigins: []string{"https://app.example"}},
+		},
+		{
+			name:     "success - several origins",
+			override: map[string]string{"ALLOWED_ORIGINS": "https://a.example, http://localhost:5173"},
+			want: Service{Port: defaultPort, Fabric: Fabric{
+				PeerEndpoint: "peer.example:7051", PeerTLSCAFile: "/certs/ca.pem",
+				MSPID: "Org1MSP", CertFile: "/id/cert.pem", KeyFile: "/id/key.pem",
+				Chaincode: "store",
+			}, AllowedOrigins: []string{"https://a.example", "http://localhost:5173"}},
+		},
+		{
+			name:     "error - origins missing",
+			override: map[string]string{"ALLOWED_ORIGINS": ""},
+			problems: []string{"ALLOWED_ORIGINS is required"},
+		},
+		{
+			name:     "error - origin with a path",
+			override: map[string]string{"ALLOWED_ORIGINS": "https://a.example/x"},
+			problems: []string{"ALLOWED_ORIGINS entry"},
 		},
 		{
 			name:     "error - no CA and no plaintext opt-in",
@@ -73,12 +93,12 @@ func TestLoadService(t *testing.T) {
 			name: "error - everything missing is reported at once",
 			override: map[string]string{
 				"FABRIC_PEER_ENDPOINT": "", "FABRIC_PEER_TLS_CA": "", "FABRIC_MSP_ID": "",
-				"FABRIC_CERT": "", "FABRIC_KEY": "", "FABRIC_CHAINCODE": "",
+				"FABRIC_CERT": "", "FABRIC_KEY": "", "FABRIC_CHAINCODE": "", "ALLOWED_ORIGINS": "",
 			},
 			problems: []string{
 				"FABRIC_PEER_ENDPOINT is required", "FABRIC_PEER_TLS_CA is required",
 				"FABRIC_MSP_ID is required", "FABRIC_CERT is required", "FABRIC_KEY is required",
-				"FABRIC_CHAINCODE is required",
+				"FABRIC_CHAINCODE is required", "ALLOWED_ORIGINS is required",
 			},
 		},
 	}

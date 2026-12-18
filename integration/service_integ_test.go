@@ -139,6 +139,7 @@ func TestImages_Serve(t *testing.T) {
 		"FABRIC_CERT":           containerCert,
 		"FABRIC_KEY":            containerKey,
 		"FABRIC_CHAINCODE":      name,
+		"ALLOWED_ORIGINS":       appOrigin,
 	}
 	svc.Files = []testcontainers.ContainerFile{
 		{HostFilePath: f.CertFile, ContainerFilePath: containerCert, FileMode: 0o644},
