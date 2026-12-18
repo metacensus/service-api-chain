@@ -1,10 +1,12 @@
-// Package devicelinks holds device links, the unsigned ten-minute rows that
-// add a device to an account, in the memory of one API process. They never
+// Package devicelinks holds device links, the unsigned, short-lived rows (the
+// lifetime `go/service` sets) that add a device to an account, in the memory
+// of one API process. They never
 // reach Fabric: a link is not a record of the ledger and expires before a
 // block's worth of history would matter.
 //
 // A link made on one API replica is not seen by another, so the API runs as
-// one replica, as its sessions already require.
+// one replica, as its sessions already require
+// (https://github.com/metacensus/service-api-chain/issues/5).
 package devicelinks
 
 import (
