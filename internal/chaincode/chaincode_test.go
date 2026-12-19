@@ -13,7 +13,7 @@ func TestPaged(t *testing.T) {
 	for _, fn := range []string{
 		wire.EnrollUser, wire.GetUser, wire.ListUsers, wire.CreateTopic, wire.ListTopics, wire.CreateProp, wire.ListProps,
 		wire.SetVote, wire.ListVotes, wire.ListTopicVotes, wire.ListMembers, wire.GetMember, wire.ListMemberTopics,
-		wire.ListPapers, wire.GetKey, "",
+		wire.ListPapers, wire.CreateProtocolRegistration, wire.ListProtocolRegistrations, wire.GetKey, "",
 	} {
 		if got := paged(fn); got != want[fn] {
 			t.Errorf("paged(%q) = %v, want %v", fn, got, want[fn])

@@ -9,11 +9,13 @@ package ledger
 import (
 	"context"
 	"crypto/ecdsa"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"iter"
 	"slices"
+	"strings"
 
 	"github.com/metacensus/library-api/go/contract"
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
@@ -44,6 +46,10 @@ const (
 	propType  = "prop"
 	voteType  = "vote"
 
+	registrationType = "registration"
+	registrationOf   = "registrationof"  // (registration) → heldBy its protocol, across every topic
+	registrationSig  = "registrationsig" // (topic, challenge) → heldBy the registration
+
 	// enrolledType holds a KeySigned under its owner and id; enrolledByType
 	// holds its owner under its id, so an id collides across owners too.
 	enrolledType   = "enrolled"
@@ -73,9 +79,11 @@ type keyRecord struct {
 
 // Registry is what metacensus.users and metacensus.topics own, as a write on
 // another channel reads it. That read is outside the read set and not
-// re-validated at commit, which is safe only while keys, topics and
-// publications are never changed or removed. A key is bound once, by sign-up
-// or by EnrollKey, and stays bound when the content of its record is removed.
+// re-validated at commit, which is safe while keys, topics and publications
+// are never changed or removed and a topic's members are its author alone. A
+// key is bound once, by sign-up or by EnrollKey, and stays bound when the
+// content of its record is removed. Once passed props admit and expel members,
+// a write racing an expulsion may pass; closing that race is planned work.
 type Registry interface {
 	Key(keyID string) (owner, publicKey string, found bool, err error)
 	HasTopic(topicID string) (bool, error)
@@ -611,6 +619,82 @@ func (l *ledger) GetProp(_ context.Context, topicID, propID string) (*v1.PropSig
 
 func (l *ledger) ListProps(_ context.Context, topicID string) ([]*v1.PropSigned, error) {
 	return list[*v1.PropSigned](l, "ListProps", propType, topicID)
+}
+
+// CreateProtocolRegistration holds the registration to its topic and its
+// author, and keeps it under (topic, protocol, id), its id once across every
+// topic, and its signed statement once per topic. Drafts are not on the
+// ledger, so nothing here checks that the protocol exists or that the digest
+// is its draft's: the layer above checks both.
+func (l *ledger) CreateProtocolRegistration(_ context.Context, callerID string, record *v1.ProtocolRegistrationSigned) error {
+	const o = op("CreateProtocolRegistration")
+	if err := l.authorize(o, callerID, record.GetContent(), record.GetInterpretation(), record.GetUserSignature()); err != nil {
+		return err
+	}
+	if err := validID(o, store.ProtocolRegistrationID, record.GetId()); err != nil {
+		return err
+	}
+	c := record.GetContent()
+	if err := validID(o, store.ProtocolID, c.GetProtocolId()); err != nil {
+		return err
+	}
+	// Any channel member can invoke this under any callerID, so the record's
+	// author is held here, not trusted from the service.
+	if record.GetAuthorId() != callerID {
+		return o.kind(store.InvalidContent, nil)
+	}
+	members, found, err := l.registry.Members(c.GetTopicId())
+	if err != nil {
+		return o.wrap(err)
+	}
+	if !found || !slices.ContainsFunc(members, func(m *v1.Member) bool { return m.GetId() == callerID }) {
+		return o.kind(store.InvalidContent, nil)
+	}
+	digest, ok := strings.CutPrefix(c.GetProtocolSha256(), "sha256:")
+	if !ok || !lowerHex(digest, 64) {
+		return o.kind(store.InvalidContent, nil)
+	}
+	k, err := l.key(o, registrationType, c.GetTopicId(), c.GetProtocolId(), record.GetId())
+	if err != nil {
+		return err
+	}
+	// A registration's id is held across every topic and protocol.
+	of, err := l.key(o, registrationOf, record.GetId())
+	if err != nil {
+		return err
+	}
+	// One registration per signature: the list's order is its ids', which no
+	// signature covers, so a replay under a fresh id would make an older draft
+	// stand again. The challenge is what the signature covers, so no
+	// re-encoding or re-assertion of the same signed statement gets past it.
+	sig := record.GetUserSignature()
+	challenge, err := signing.UserChallenge(c, record.GetInterpretation(), sig.GetKeyId(), sig.GetTime())
+	if err != nil {
+		return o.wrap(err)
+	}
+	signed, err := l.key(o, registrationSig, c.GetTopicId(), hex.EncodeToString(challenge))
+	if err != nil {
+		return err
+	}
+	for _, hk := range []string{k, of, signed} {
+		if err := l.free(o, hk); err != nil {
+			return err
+		}
+	}
+	if err := l.put(o, k, record); err != nil {
+		return err
+	}
+	if err := l.put(o, of, heldBy{ID: c.GetProtocolId()}); err != nil {
+		return err
+	}
+	return l.put(o, signed, heldBy{ID: record.GetId()})
+}
+
+// ListProtocolRegistrations returns a protocol's registrations oldest first:
+// their ids are UUIDv7, so key order is minting order. The key's attributes end
+// in a separator, so one protocol's prefix never reaches another's.
+func (l *ledger) ListProtocolRegistrations(_ context.Context, topicID, protocolID string) ([]*v1.ProtocolRegistrationSigned, error) {
+	return list[*v1.ProtocolRegistrationSigned](l, "ListProtocolRegistrations", registrationType, topicID, protocolID)
 }
 
 func (l *ledger) SetVote(_ context.Context, callerID string, record *v1.VoteSigned) error {

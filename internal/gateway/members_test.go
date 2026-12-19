@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -127,5 +128,77 @@ func TestNetwork_TopicReads(t *testing.T) {
 		if err != nil || len(got) != 0 {
 			t.Fatalf("a user in no topic: got (%v, %v), want none", got, err)
 		}
+	})
+}
+
+// registration signs a registration of the draft whose digest repeats the
+// byte pair draft: two registrations of one protocol are two drafts.
+func (m member) registration(t *testing.T, topicID, protocolID, draft string) *v1.ProtocolRegistrationSigned {
+	t.Helper()
+	content := &v1.ProtocolRegistration{TopicId: topicID, ProtocolId: protocolID, ProtocolSha256: "sha256:" + strings.Repeat(draft, 32)}
+	interp, sig := m.Sign(t, storetest.Origin, content)
+	return &v1.ProtocolRegistrationSigned{Id: store.NewID(store.ProtocolRegistrationID), AuthorId: m.id, Content: content, Interpretation: interp, UserSignature: sig}
+}
+
+// TestNetwork_ProtocolRegistrations runs a registration through the gateway's
+// real encoding and the chaincode's real dispatch: the topic channel reads the
+// topic's members from metacensus.topics and the signer's key from
+// metacensus.users, as a peer does.
+func TestNetwork_ProtocolRegistrations(t *testing.T) {
+	n := newNetwork()
+	s := newStore(n.contract, n.create).(*chainStore)
+	ctx := t.Context()
+	enrol := func(name string) member {
+		p := fabrictest.NewPerson(t)
+		u := p.User(t, storetest.Origin, store.NewID(store.UserID), name+"@example.test")
+		if err := s.EnrollUser(ctx, u, p.PublicKey, "hash"); err != nil {
+			t.Fatalf("enrol %s: %v", name, err)
+		}
+		return member{Person: p, id: u.GetId()}
+	}
+	ada, bob := enrol("ada"), enrol("bob")
+	topic := ada.topic(t, time.Unix(1_700_000_000, 0).UTC())
+	if err := s.CreateTopic(ctx, ada.id, topic); err != nil {
+		t.Fatal(err)
+	}
+	topicID, protocolID := topic.GetId(), store.NewID(store.ProtocolID)
+
+	first, second := ada.registration(t, topicID, protocolID, "ab"), ada.registration(t, topicID, protocolID, "cd")
+	other := ada.registration(t, topicID, store.NewID(store.ProtocolID), "ab")
+	for _, rec := range []*v1.ProtocolRegistrationSigned{second, first, other} {
+		if err := s.CreateProtocolRegistration(ctx, ada.id, rec); err != nil {
+			t.Fatalf("CreateProtocolRegistration: %v", err)
+		}
+	}
+
+	t.Run("success - a protocol's registrations come back oldest first, without another protocol's", func(t *testing.T) {
+		got, err := s.ListProtocolRegistrations(ctx, topicID, protocolID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 2 || got[0].GetId() != first.GetId() || got[1].GetId() != second.GetId() {
+			t.Fatalf("got %v, want [%s %s]", got, first.GetId(), second.GetId())
+		}
+		if !proto.Equal(got[0].GetContent(), first.GetContent()) || got[0].GetAuthorId() != ada.id {
+			t.Errorf("got %v, want the record written", got[0])
+		}
+	})
+	t.Run("success - a protocol with none is empty", func(t *testing.T) {
+		got, err := s.ListProtocolRegistrations(ctx, topicID, store.NewID(store.ProtocolID))
+		if err != nil || len(got) != 0 {
+			t.Fatalf("got (%v, %v), want empty", got, err)
+		}
+	})
+	t.Run("error - the same id twice is AlreadyExists", func(t *testing.T) {
+		assertKind(t, s.CreateProtocolRegistration(ctx, ada.id, first), store.AlreadyExists)
+	})
+	t.Run("error - a caller who is not a member is InvalidContent", func(t *testing.T) {
+		assertKind(t, s.CreateProtocolRegistration(ctx, bob.id, bob.registration(t, topicID, protocolID, "ab")), store.InvalidContent)
+	})
+	t.Run("error - a topic with no channel is InvalidContent to write and NotFound to list", func(t *testing.T) {
+		gone := store.NewID(store.TopicID)
+		assertKind(t, s.CreateProtocolRegistration(ctx, ada.id, ada.registration(t, gone, protocolID, "ab")), store.InvalidContent)
+		_, err := s.ListProtocolRegistrations(ctx, gone, protocolID)
+		assertKind(t, err, store.NotFound)
 	})
 }

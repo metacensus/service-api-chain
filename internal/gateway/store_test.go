@@ -20,17 +20,19 @@ const (
 	topicID      = "topc:0192a642-817d-7a3e-a282-d7a282ebd482"
 	topicChannel = "metacensus.topic.0192a642-817d-7a3e-a282-d7a282ebd482"
 	propID       = "prop:0192a642-817d-7a3e-a282-d7a282ebd483"
+	protocolID   = "prtc:0192a642-817d-7a3e-a282-d7a282ebd485"
 )
 
 var (
 	errBoom = errors.New("boom")
 
-	user       = &v1.UserSigned{Id: "u1"}
-	key        = &v1.KeySigned{Id: "k1", Content: &v1.Key{UserId: "u1"}}
-	possession = &v1.Signature{KeyId: "kid"}
-	topic      = &v1.TopicSigned{Id: topicID}
-	prop       = &v1.PropSigned{Id: propID, Content: &v1.Prop{TopicId: topicID}}
-	vote       = &v1.VoteSigned{Content: &v1.Vote{TopicId: topicID, PropId: propID, UserId: "u1"}}
+	user         = &v1.UserSigned{Id: "u1"}
+	key          = &v1.KeySigned{Id: "k1", Content: &v1.Key{UserId: "u1"}}
+	possession   = &v1.Signature{KeyId: "kid"}
+	topic        = &v1.TopicSigned{Id: topicID}
+	prop         = &v1.PropSigned{Id: propID, Content: &v1.Prop{TopicId: topicID}}
+	registration = &v1.ProtocolRegistrationSigned{Id: "preg:0192a642-817d-7a3e-a282-d7a282ebd484", Content: &v1.ProtocolRegistration{TopicId: topicID, ProtocolId: protocolID}}
+	vote         = &v1.VoteSigned{Content: &v1.Vote{TopicId: topicID, PropId: propID, UserId: "u1"}}
 )
 
 func mustRecord(t *testing.T, m proto.Message) []byte {
@@ -109,6 +111,16 @@ func TestStore_Writes(t *testing.T) {
 			call:   func(s store.Store) error { return s.CreateProp(t.Context(), "u1", prop) },
 			wantArgs: func(t *testing.T) [][]byte {
 				return [][]byte{[]byte("u1"), mustRecord(t, prop)}
+			},
+		},
+		{
+			name:   "success - CreateProtocolRegistration",
+			method: wire.CreateProtocolRegistration,
+			call: func(s store.Store) error {
+				return s.(*chainStore).CreateProtocolRegistration(t.Context(), "u1", registration)
+			},
+			wantArgs: func(t *testing.T) [][]byte {
+				return [][]byte{[]byte("u1"), mustRecord(t, registration)}
 			},
 		},
 		{
@@ -297,6 +309,10 @@ func TestStore_List(t *testing.T) {
 		call: func(s store.Store) ([]*v1.TopicSigned, error) { return s.ListTopics(t.Context()) }})
 	runList(t, listCase[*v1.PropSigned]{name: "ListProps", method: wire.ListProps, args: []string{topicID}, want: []*v1.PropSigned{prop},
 		call: func(s store.Store) ([]*v1.PropSigned, error) { return s.ListProps(t.Context(), topicID) }})
+	runList(t, listCase[*v1.ProtocolRegistrationSigned]{name: "ListProtocolRegistrations", method: wire.ListProtocolRegistrations, args: []string{topicID, protocolID}, want: []*v1.ProtocolRegistrationSigned{registration},
+		call: func(s store.Store) ([]*v1.ProtocolRegistrationSigned, error) {
+			return s.(*chainStore).ListProtocolRegistrations(t.Context(), topicID, protocolID)
+		}})
 	runList(t, listCase[*v1.VoteSigned]{name: "ListVotes", method: wire.ListVotes, args: []string{topicID, propID}, want: []*v1.VoteSigned{vote},
 		call: func(s store.Store) ([]*v1.VoteSigned, error) { return s.ListVotes(t.Context(), topicID, propID) }})
 	runList(t, listCase[*v1.PaperSigned]{name: "ListPapers", method: wire.ListPapers, args: []string{topicID}, want: []*v1.PaperSigned{{Content: &v1.Paper{TopicId: topicID}}},

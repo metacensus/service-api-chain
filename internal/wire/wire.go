@@ -38,6 +38,9 @@ const (
 	GetProp      = "GetProp"
 	ListProps    = "ListProps"
 
+	CreateProtocolRegistration = "CreateProtocolRegistration"
+	ListProtocolRegistrations  = "ListProtocolRegistrations"
+
 	SetVote        = "SetVote"
 	ListVotes      = "ListVotes"
 	ListTopicVotes = "ListTopicVotes"
