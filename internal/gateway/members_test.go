@@ -131,9 +131,11 @@ func TestNetwork_TopicReads(t *testing.T) {
 	})
 }
 
-func (m member) registration(t *testing.T, topicID, protocolID string) *v1.ProtocolRegistrationSigned {
+// registration signs a registration of the draft whose digest repeats the
+// byte pair draft: two registrations of one protocol are two drafts.
+func (m member) registration(t *testing.T, topicID, protocolID, draft string) *v1.ProtocolRegistrationSigned {
 	t.Helper()
-	content := &v1.ProtocolRegistration{TopicId: topicID, ProtocolId: protocolID, ProtocolSha256: "sha256:" + strings.Repeat("ab", 32)}
+	content := &v1.ProtocolRegistration{TopicId: topicID, ProtocolId: protocolID, ProtocolSha256: "sha256:" + strings.Repeat(draft, 32)}
 	interp, sig := m.Sign(t, storetest.Origin, content)
 	return &v1.ProtocolRegistrationSigned{Id: store.NewID(store.ProtocolRegistrationID), AuthorId: m.id, Content: content, Interpretation: interp, UserSignature: sig}
 }
@@ -161,8 +163,8 @@ func TestNetwork_ProtocolRegistrations(t *testing.T) {
 	}
 	topicID, protocolID := topic.GetId(), store.NewID(store.ProtocolID)
 
-	first, second := ada.registration(t, topicID, protocolID), ada.registration(t, topicID, protocolID)
-	other := ada.registration(t, topicID, store.NewID(store.ProtocolID))
+	first, second := ada.registration(t, topicID, protocolID, "ab"), ada.registration(t, topicID, protocolID, "cd")
+	other := ada.registration(t, topicID, store.NewID(store.ProtocolID), "ab")
 	for _, rec := range []*v1.ProtocolRegistrationSigned{second, first, other} {
 		if err := s.CreateProtocolRegistration(ctx, ada.id, rec); err != nil {
 			t.Fatalf("CreateProtocolRegistration: %v", err)
@@ -191,11 +193,11 @@ func TestNetwork_ProtocolRegistrations(t *testing.T) {
 		assertKind(t, s.CreateProtocolRegistration(ctx, ada.id, first), store.AlreadyExists)
 	})
 	t.Run("error - a caller who is not a member is InvalidContent", func(t *testing.T) {
-		assertKind(t, s.CreateProtocolRegistration(ctx, bob.id, bob.registration(t, topicID, protocolID)), store.InvalidContent)
+		assertKind(t, s.CreateProtocolRegistration(ctx, bob.id, bob.registration(t, topicID, protocolID, "ab")), store.InvalidContent)
 	})
 	t.Run("error - a topic with no channel is InvalidContent to write and NotFound to list", func(t *testing.T) {
 		gone := store.NewID(store.TopicID)
-		assertKind(t, s.CreateProtocolRegistration(ctx, ada.id, ada.registration(t, gone, protocolID)), store.InvalidContent)
+		assertKind(t, s.CreateProtocolRegistration(ctx, ada.id, ada.registration(t, gone, protocolID, "ab")), store.InvalidContent)
 		_, err := s.ListProtocolRegistrations(ctx, gone, protocolID)
 		assertKind(t, err, store.NotFound)
 	})

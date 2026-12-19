@@ -9,6 +9,7 @@ package ledger
 import (
 	"context"
 	"crypto/ecdsa"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,7 +47,8 @@ const (
 	voteType  = "vote"
 
 	registrationType = "registration"
-	registrationOf   = "registrationof" // (registration) → heldBy its protocol
+	registrationOf   = "registrationof"  // (registration) → heldBy its protocol
+	registrationSig  = "registrationsig" // (topic, challenge) → heldBy the registration
 
 	// enrolledType holds a KeySigned under its owner and id; enrolledByType
 	// holds its owner under its id, so an id collides across owners too.
@@ -77,11 +79,11 @@ type keyRecord struct {
 
 // Registry is what metacensus.users and metacensus.topics own, as a write on
 // another channel reads it. That read is outside the read set and not
-// re-validated at commit, which is safe only while keys, topics and
-// publications are never changed or removed, and members are fixed: the
-// topic's author alone. An expulsion racing a later write may let that write
-// through. A key is bound once, by sign-up or by EnrollKey, and stays bound
-// when the content of its record is removed.
+// re-validated at commit, which is safe while keys, topics and publications
+// are never changed or removed and a topic's members are its author alone. A
+// key is bound once, by sign-up or by EnrollKey, and stays bound when the
+// content of its record is removed. Once passed props admit and expel members,
+// a write racing an expulsion may pass; closing that race is planned work.
 type Registry interface {
 	Key(keyID string) (owner, publicKey string, found bool, err error)
 	HasTopic(topicID string) (bool, error)
@@ -660,7 +662,20 @@ func (l *ledger) CreateProtocolRegistration(_ context.Context, callerID string, 
 	if err != nil {
 		return err
 	}
-	for _, hk := range []string{k, of} {
+	// One registration per signature: the list's order is its ids', which no
+	// signature covers, so a replay under a fresh id would make an older draft
+	// stand again. The challenge is what the signature covers, so no
+	// re-encoding or re-assertion of the same signed statement gets past it.
+	sig := record.GetUserSignature()
+	challenge, err := signing.UserChallenge(c, record.GetInterpretation(), sig.GetKeyId(), sig.GetTime())
+	if err != nil {
+		return o.wrap(err)
+	}
+	signed, err := l.key(o, registrationSig, c.GetTopicId(), hex.EncodeToString(challenge))
+	if err != nil {
+		return err
+	}
+	for _, hk := range []string{k, of, signed} {
 		if err := l.free(o, hk); err != nil {
 			return err
 		}
@@ -668,7 +683,10 @@ func (l *ledger) CreateProtocolRegistration(_ context.Context, callerID string, 
 	if err := l.put(o, k, record); err != nil {
 		return err
 	}
-	return l.put(o, of, heldBy{ID: c.GetProtocolId()})
+	if err := l.put(o, of, heldBy{ID: c.GetProtocolId()}); err != nil {
+		return err
+	}
+	return l.put(o, signed, heldBy{ID: record.GetId()})
 }
 
 // ListProtocolRegistrations returns a protocol's registrations oldest first:

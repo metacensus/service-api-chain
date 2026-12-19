@@ -3,12 +3,18 @@ package ledger_test
 import (
 	"bytes"
 	"context"
+	"crypto/elliptic"
+	"encoding/asn1"
+	"encoding/base64"
+	"encoding/hex"
 	"fmt"
+	"math/big"
 	"slices"
 	"strings"
 	"testing"
 
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
+	"github.com/metacensus/library-api/go/signing"
 	"github.com/metacensus/library-api/go/store"
 	"google.golang.org/protobuf/proto"
 
@@ -447,7 +453,30 @@ func TestLedger_CreateProtocolRegistration(t *testing.T) {
 			then: func(t *testing.T, w *world) {
 				assertRaw(t, w.raw("registration", topicID, protocolID, regID), string(canonical(t, reg)))
 				assertRaw(t, w.raw("registrationof", regID), fmt.Sprintf(`{"id":%q}`, protocolID))
+				assertRaw(t, w.raw("registrationsig", topicID, challengeOf(t, reg)), fmt.Sprintf(`{"id":%q}`, regID))
 			},
+		},
+		{
+			name: "error - a stored registration's content and signature under a new id is AlreadyExists",
+			call: func(w *world, s registrar) error {
+				w.must(func(st store.Store) error {
+					return st.(registrar).CreateProtocolRegistration(ctx, ada.user.GetId(), reg)
+				})
+				return s.CreateProtocolRegistration(ctx, ada.user.GetId(), replay(reg, store.NewID(store.ProtocolRegistrationID)))
+			},
+			want: store.AlreadyExists,
+		},
+		{
+			name: "error - a stored registration's signature re-encoded with its other s, under a new id, is AlreadyExists",
+			call: func(w *world, s registrar) error {
+				w.must(func(st store.Store) error {
+					return st.(registrar).CreateProtocolRegistration(ctx, ada.user.GetId(), reg)
+				})
+				rec := replay(reg, store.NewID(store.ProtocolRegistrationID))
+				rec.UserSignature.Assertion.Signature = otherS(t, rec.GetUserSignature().GetAssertion().GetSignature())
+				return s.CreateProtocolRegistration(ctx, ada.user.GetId(), rec)
+			},
+			want: store.AlreadyExists,
 		},
 		{
 			name: "error - the same id twice is AlreadyExists",
@@ -550,10 +579,11 @@ func TestLedger_ListProtocolRegistrations(t *testing.T) {
 	w.enroll(ada)
 	w.topic(ada, topicID)
 	w.topic(ada, otherTopicID)
+	draft := func(pair string) string { return "sha256:" + strings.Repeat(pair, 32) }
 	for _, rec := range []*v1.ProtocolRegistrationSigned{
-		ada.registration(t, topicID, protocolID, third),
-		ada.registration(t, topicID, protocolID, first),
-		ada.registration(t, topicID, protocolID, second),
+		withDigest(t, ada, topicID, protocolID, third, draft("03")),
+		withDigest(t, ada, topicID, protocolID, first, draft("01")),
+		withDigest(t, ada, topicID, protocolID, second, draft("02")),
 		ada.registration(t, topicID, otherProtocolID, store.NewID(store.ProtocolRegistrationID)),
 		ada.registration(t, otherTopicID, protocolID, store.NewID(store.ProtocolRegistrationID)),
 	} {
@@ -598,4 +628,42 @@ func withDigest(t *testing.T, p *person, topicID, protocolID, id, digest string)
 	content := &v1.ProtocolRegistration{TopicId: topicID, ProtocolId: protocolID, ProtocolSha256: digest}
 	interp, sig := p.sign(t, content)
 	return &v1.ProtocolRegistrationSigned{Id: id, Recorded: at, AuthorId: p.user.GetId(), Content: content, Interpretation: interp, UserSignature: sig}
+}
+
+// replay is rec's content and signature under id.
+func replay(rec *v1.ProtocolRegistrationSigned, id string) *v1.ProtocolRegistrationSigned {
+	again := proto.Clone(rec).(*v1.ProtocolRegistrationSigned)
+	again.Id = id
+	return again
+}
+
+// challengeOf is the hex of what rec's signature covers.
+func challengeOf(t *testing.T, rec *v1.ProtocolRegistrationSigned) string {
+	t.Helper()
+	sig := rec.GetUserSignature()
+	c, err := signing.UserChallenge(rec.GetContent(), rec.GetInterpretation(), sig.GetKeyId(), sig.GetTime())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hex.EncodeToString(c)
+}
+
+// otherS is an ES256 signature, base64url of ASN.1 DER, with s replaced by
+// n-s: different bytes that verify over the same digest.
+func otherS(t *testing.T, sig string) string {
+	t.Helper()
+	der, err := base64.RawURLEncoding.DecodeString(sig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rs struct{ R, S *big.Int }
+	if _, err := asn1.Unmarshal(der, &rs); err != nil {
+		t.Fatal(err)
+	}
+	rs.S = new(big.Int).Sub(elliptic.P256().Params().N, rs.S)
+	der, err = asn1.Marshal(rs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.RawURLEncoding.EncodeToString(der)
 }
