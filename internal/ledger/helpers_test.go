@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"iter"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,6 +64,13 @@ func (p *person) propOf(t *testing.T, id string, content *v1.Prop) *v1.PropSigne
 	return &v1.PropSigned{Id: id, Recorded: at, AuthorId: p.user.GetId(), Content: content, Interpretation: interp, UserSignature: sig}
 }
 
+func (p *person) registration(t *testing.T, topicID, protocolID, id string) *v1.ProtocolRegistrationSigned {
+	t.Helper()
+	content := &v1.ProtocolRegistration{TopicId: topicID, ProtocolId: protocolID, ProtocolSha256: "sha256:" + strings.Repeat("ab", 32)}
+	interp, sig := p.sign(t, content)
+	return &v1.ProtocolRegistrationSigned{Id: id, Recorded: at, AuthorId: p.user.GetId(), Content: content, Interpretation: interp, UserSignature: sig}
+}
+
 func (p *person) vote(t *testing.T, topicID, propID string, pos v1.Vote_Position) *v1.VoteSigned {
 	t.Helper()
 	content := &v1.Vote{TopicId: topicID, PropId: propID, UserId: p.user.GetId(), Position: pos}
@@ -81,6 +89,13 @@ func newWorld(t *testing.T) *world { return &world{t: t, state: memkv.New()} }
 // through store.Store.
 type credentialer interface {
 	Credential(ctx context.Context, email string) (id, passwordHash string, err error)
+}
+
+// registrar is the ledger's protocol registrations, called on the ledger until
+// store.Store declares them.
+type registrar interface {
+	CreateProtocolRegistration(ctx context.Context, callerID string, record *v1.ProtocolRegistrationSigned) error
+	ListProtocolRegistrations(ctx context.Context, topicID, protocolID string) ([]*v1.ProtocolRegistrationSigned, error)
 }
 
 func (w *world) invoke(f func(store.Store) error) error {

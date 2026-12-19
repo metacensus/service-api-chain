@@ -44,6 +44,8 @@ const (
 	propType  = "prop"
 	voteType  = "vote"
 
+	registrationType = "registration"
+
 	// enrolledType holds a KeySigned under its owner and id; enrolledByType
 	// holds its owner under its id, so an id collides across owners too.
 	enrolledType   = "enrolled"
@@ -611,6 +613,51 @@ func (l *ledger) GetProp(_ context.Context, topicID, propID string) (*v1.PropSig
 
 func (l *ledger) ListProps(_ context.Context, topicID string) ([]*v1.PropSigned, error) {
 	return list[*v1.PropSigned](l, "ListProps", propType, topicID)
+}
+
+// CreateProtocolRegistration holds the registration to its topic and its
+// author, and keeps it under (topic, protocol, id). Both ids come from content,
+// and nothing here checks that the protocol exists or that the digest is its
+// draft's: drafts are not on the ledger, so the layer above checks both.
+func (l *ledger) CreateProtocolRegistration(_ context.Context, callerID string, record *v1.ProtocolRegistrationSigned) error {
+	const o = op("CreateProtocolRegistration")
+	if err := l.authorize(o, callerID, record.GetContent(), record.GetInterpretation(), record.GetUserSignature()); err != nil {
+		return err
+	}
+	if err := validID(o, store.ProtocolRegistrationID, record.GetId()); err != nil {
+		return err
+	}
+	c := record.GetContent()
+	if err := validID(o, store.ProtocolID, c.GetProtocolId()); err != nil {
+		return err
+	}
+	// Any channel member can invoke this under any callerID, so the record's
+	// author is held here, not trusted from the service.
+	if record.GetAuthorId() != callerID {
+		return o.kind(store.InvalidContent, nil)
+	}
+	members, found, err := l.registry.Members(c.GetTopicId())
+	if err != nil {
+		return o.wrap(err)
+	}
+	if !found || !slices.ContainsFunc(members, func(m *v1.Member) bool { return m.GetId() == callerID }) {
+		return o.kind(store.InvalidContent, nil)
+	}
+	k, err := l.key(o, registrationType, c.GetTopicId(), c.GetProtocolId(), record.GetId())
+	if err != nil {
+		return err
+	}
+	if err := l.free(o, k); err != nil {
+		return err
+	}
+	return l.put(o, k, record)
+}
+
+// ListProtocolRegistrations returns a protocol's registrations oldest first:
+// their ids are UUIDv7, so key order is minting order. The key's attributes end
+// in a separator, so one protocol's prefix never reaches another's.
+func (l *ledger) ListProtocolRegistrations(_ context.Context, topicID, protocolID string) ([]*v1.ProtocolRegistrationSigned, error) {
+	return list[*v1.ProtocolRegistrationSigned](l, "ListProtocolRegistrations", registrationType, topicID, protocolID)
 }
 
 func (l *ledger) SetVote(_ context.Context, callerID string, record *v1.VoteSigned) error {

@@ -51,6 +51,8 @@ func TestDispatchRejects(t *testing.T) {
 		{name: "EnrollKey with an undecodable possession", fn: wire.EnrollKey, args: [][]byte{[]byte("u"), nil, {0xff, 0xff}}},
 		{name: "ListKeys without the user", fn: wire.ListKeys},
 		{name: "CreateTopic with an undecodable record", fn: wire.CreateTopic, args: [][]byte{[]byte("u"), {0xff, 0xff}}},
+		{name: "ListProtocolRegistrations without the protocol", fn: wire.ListProtocolRegistrations, args: wire.EncodeStrings("t")},
+		{name: "CreateProtocolRegistration with an undecodable record", fn: wire.CreateProtocolRegistration, args: [][]byte{[]byte("u"), {0xff, 0xff}}},
 		{name: "SetVote with one argument", fn: wire.SetVote, args: wire.EncodeStrings("u")},
 	}
 	for _, tt := range tests {
