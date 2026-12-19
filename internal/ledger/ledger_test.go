@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
@@ -422,5 +424,156 @@ func assertRaw(t *testing.T, got []byte, want string) {
 	t.Helper()
 	if !bytes.Equal(got, []byte(want)) {
 		t.Errorf("stored %s, want %s", got, want)
+	}
+}
+
+func TestLedger_CreateProtocolRegistration(t *testing.T) {
+	ada, bob := newPerson(t, "ada"), newPerson(t, "bob")
+	topicID, protocolID := store.NewID(store.TopicID), store.NewID(store.ProtocolID)
+	regID := store.NewID(store.ProtocolRegistrationID)
+	reg := ada.registration(t, topicID, protocolID, regID)
+	asAda := func(rec *v1.ProtocolRegistrationSigned) func(*world, registrar) error {
+		return func(_ *world, s registrar) error { return s.CreateProtocolRegistration(ctx, ada.user.GetId(), rec) }
+	}
+	tests := []struct {
+		name string
+		call func(w *world, s registrar) error
+		want store.Kind
+		then func(t *testing.T, w *world)
+	}{
+		{
+			name: "success - stored as canonical JSON under (topic, protocol, id)",
+			call: asAda(reg),
+			then: func(t *testing.T, w *world) {
+				assertRaw(t, w.raw("registration", topicID, protocolID, regID), string(canonical(t, reg)))
+			},
+		},
+		{
+			name: "error - the same id twice is AlreadyExists",
+			call: func(w *world, s registrar) error {
+				w.must(func(st store.Store) error {
+					return st.(registrar).CreateProtocolRegistration(ctx, ada.user.GetId(), reg)
+				})
+				return s.CreateProtocolRegistration(ctx, ada.user.GetId(), reg)
+			},
+			want: store.AlreadyExists,
+		},
+		{
+			name: "error - a caller who is not the signer is Unauthenticated whatever the id",
+			call: func(_ *world, s registrar) error {
+				return s.CreateProtocolRegistration(ctx, store.NewID(store.UserID), ada.registration(t, topicID, protocolID, "not-an-id"))
+			},
+			want: store.Unauthenticated,
+		},
+		{
+			name: "error - a tampered signature is SignatureInvalid",
+			call: func(_ *world, s registrar) error {
+				rec := ada.registration(t, topicID, protocolID, regID)
+				rec.Content.ProtocolSha256 = "sha256:" + strings.Repeat("cd", 32)
+				return s.CreateProtocolRegistration(ctx, ada.user.GetId(), rec)
+			},
+			want: store.SignatureInvalid,
+		},
+		{name: "error - id that is not a registration id", call: asAda(ada.registration(t, topicID, protocolID, store.NewID(store.PropID))), want: store.InvalidContent},
+		{name: "error - id the world state cannot hold", call: asAda(ada.registration(t, topicID, protocolID, unholdable)), want: store.InvalidContent},
+		{name: "error - topic id that is not a topic id", call: asAda(ada.registration(t, "t", protocolID, regID)), want: store.InvalidContent},
+		{name: "error - topic id the world state cannot hold", call: asAda(ada.registration(t, unholdable, protocolID, regID)), want: store.InvalidContent},
+		{name: "error - protocol id that is not a protocol id", call: asAda(ada.registration(t, topicID, store.NewID(store.TopicID), regID)), want: store.InvalidContent},
+		{name: "error - protocol id unset", call: asAda(ada.registration(t, topicID, "", regID)), want: store.InvalidContent},
+		{name: "error - a topic that does not exist", call: asAda(ada.registration(t, store.NewID(store.TopicID), protocolID, regID)), want: store.InvalidContent},
+		{
+			name: "error - author_id that is not the caller",
+			call: func(_ *world, s registrar) error {
+				rec := ada.registration(t, topicID, protocolID, regID)
+				rec.AuthorId = bob.user.GetId()
+				return s.CreateProtocolRegistration(ctx, ada.user.GetId(), rec)
+			},
+			want: store.InvalidContent,
+		},
+		{
+			name: "error - author_id unset",
+			call: func(_ *world, s registrar) error {
+				rec := ada.registration(t, topicID, protocolID, regID)
+				rec.AuthorId = ""
+				return s.CreateProtocolRegistration(ctx, ada.user.GetId(), rec)
+			},
+			want: store.InvalidContent,
+		},
+		{
+			name: "error - a caller who is not a member of the topic",
+			call: func(_ *world, s registrar) error {
+				return s.CreateProtocolRegistration(ctx, bob.user.GetId(), bob.registration(t, topicID, protocolID, regID))
+			},
+			want: store.InvalidContent,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.enroll(ada)
+			w.enroll(bob)
+			w.topic(ada, topicID)
+			err := w.invoke(func(s store.Store) error { return tt.call(w, s.(registrar)) })
+			assertKind(t, err, tt.want)
+			if tt.then != nil {
+				tt.then(t, w)
+			}
+			if tt.want != "" && tt.want != store.AlreadyExists && w.raw("registration", topicID, protocolID, regID) != nil {
+				t.Error("a refused registration was stored")
+			}
+		})
+	}
+}
+
+func TestLedger_ListProtocolRegistrations(t *testing.T) {
+	ada := newPerson(t, "ada")
+	topicID, otherTopicID := store.NewID(store.TopicID), store.NewID(store.TopicID)
+	protocolID, otherProtocolID := store.NewID(store.ProtocolID), store.NewID(store.ProtocolID)
+	// Minted oldest first, written newest first.
+	first, second, third := store.NewID(store.ProtocolRegistrationID), store.NewID(store.ProtocolRegistrationID), store.NewID(store.ProtocolRegistrationID)
+	w := newWorld(t)
+	w.enroll(ada)
+	w.topic(ada, topicID)
+	w.topic(ada, otherTopicID)
+	for _, rec := range []*v1.ProtocolRegistrationSigned{
+		ada.registration(t, topicID, protocolID, third),
+		ada.registration(t, topicID, protocolID, first),
+		ada.registration(t, topicID, protocolID, second),
+		ada.registration(t, topicID, otherProtocolID, store.NewID(store.ProtocolRegistrationID)),
+		ada.registration(t, otherTopicID, protocolID, store.NewID(store.ProtocolRegistrationID)),
+	} {
+		w.must(func(s store.Store) error { return s.(registrar).CreateProtocolRegistration(ctx, ada.user.GetId(), rec) })
+	}
+	// A protocol whose id begins with another's: its prefix must not reach it.
+	w.put("registration", canonical(t, ada.registration(t, topicID, protocolID+"x", "preg:x")), topicID, protocolID+"x", "preg:x")
+
+	tests := []struct {
+		name              string
+		topicID, protocol string
+		want              []string
+		wantKind          store.Kind
+	}{
+		{name: "success - oldest first, and only this protocol's", topicID: topicID, protocol: protocolID, want: []string{first, second, third}},
+		{name: "success - none for a protocol with none", topicID: topicID, protocol: store.NewID(store.ProtocolID)},
+		{name: "success - none for a topic with none", topicID: store.NewID(store.TopicID), protocol: protocolID},
+		{name: "error - topic the world state cannot hold", topicID: unholdable, protocol: protocolID, wantKind: store.InvalidContent},
+		{name: "error - protocol the world state cannot hold", topicID: topicID, protocol: unholdable, wantKind: store.InvalidContent},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []*v1.ProtocolRegistrationSigned
+			err := w.invoke(func(s store.Store) (err error) {
+				got, err = s.(registrar).ListProtocolRegistrations(ctx, tt.topicID, tt.protocol)
+				return err
+			})
+			assertKind(t, err, tt.wantKind)
+			var ids []string
+			for _, r := range got {
+				ids = append(ids, r.GetId())
+			}
+			if !slices.Equal(ids, tt.want) {
+				t.Errorf("ids = %v, want %v", ids, tt.want)
+			}
+		})
 	}
 }

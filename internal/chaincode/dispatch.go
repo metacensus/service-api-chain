@@ -41,6 +41,8 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		return write(ctx, args, &v1.TopicSigned{}, s.CreateTopic)
 	case wire.CreateProp:
 		return write(ctx, args, &v1.PropSigned{}, s.CreateProp)
+	case wire.CreateProtocolRegistration:
+		return write(ctx, args, &v1.ProtocolRegistrationSigned{}, s.CreateProtocolRegistration)
 	case wire.SetVote:
 		return write(ctx, args, &v1.VoteSigned{}, s.SetVote)
 	case wire.CreatePublication:
@@ -100,6 +102,10 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		return list(args, 1, func(a []string) ([]*v1.PublicationVersion, error) { return s.ListPublicationVersions(ctx, a[0]) })
 	case wire.ListPublicationFiles:
 		return list(args, 1, func(a []string) ([]*v1.PublicationFileSigned, error) { return s.ListPublicationFiles(ctx, a[0]) })
+	case wire.ListProtocolRegistrations:
+		return list(args, 2, func(a []string) ([]*v1.ProtocolRegistrationSigned, error) {
+			return s.ListProtocolRegistrations(ctx, a[0], a[1])
+		})
 	case wire.ListVotes:
 		return list(args, 2, func(a []string) ([]*v1.VoteSigned, error) { return s.ListVotes(ctx, a[0], a[1]) })
 	case wire.ListTopicVotes:

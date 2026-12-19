@@ -39,6 +39,15 @@ func TestRouting(t *testing.T) {
 			call: func(s store.Store) error { _, err := s.ListTopics(t.Context()); return err }},
 		{name: "CreateProp on the topic's channel", channel: topicChannel, method: wire.CreateProp,
 			call: func(s store.Store) error { return s.CreateProp(t.Context(), "u1", prop) }},
+		{name: "CreateProtocolRegistration on the topic's channel", channel: topicChannel, method: wire.CreateProtocolRegistration,
+			call: func(s store.Store) error {
+				return s.(*chainStore).CreateProtocolRegistration(t.Context(), "u1", registration)
+			}},
+		{name: "ListProtocolRegistrations on the topic's channel", channel: topicChannel, method: wire.ListProtocolRegistrations,
+			call: func(s store.Store) error {
+				_, err := s.(*chainStore).ListProtocolRegistrations(t.Context(), topicID, protocolID)
+				return err
+			}},
 		{name: "SetVote on the topic's channel", channel: topicChannel, method: wire.SetVote,
 			call: func(s store.Store) error { return s.SetVote(t.Context(), "u1", vote) }},
 		{name: "GetProp on the topic's channel", channel: topicChannel, method: wire.GetProp,
