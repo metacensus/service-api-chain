@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"iter"
 	"slices"
+	"strings"
 
 	"github.com/metacensus/library-api/go/contract"
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
@@ -45,6 +46,7 @@ const (
 	voteType  = "vote"
 
 	registrationType = "registration"
+	registrationOf   = "registrationof" // (registration) → heldBy its protocol
 
 	// enrolledType holds a KeySigned under its owner and id; enrolledByType
 	// holds its owner under its id, so an id collides across owners too.
@@ -76,8 +78,10 @@ type keyRecord struct {
 // Registry is what metacensus.users and metacensus.topics own, as a write on
 // another channel reads it. That read is outside the read set and not
 // re-validated at commit, which is safe only while keys, topics and
-// publications are never changed or removed. A key is bound once, by sign-up
-// or by EnrollKey, and stays bound when the content of its record is removed.
+// publications are never changed or removed, and members are fixed: the
+// topic's author alone. An expulsion racing a later write may let that write
+// through. A key is bound once, by sign-up or by EnrollKey, and stays bound
+// when the content of its record is removed.
 type Registry interface {
 	Key(keyID string) (owner, publicKey string, found bool, err error)
 	HasTopic(topicID string) (bool, error)
@@ -643,14 +647,28 @@ func (l *ledger) CreateProtocolRegistration(_ context.Context, callerID string, 
 	if !found || !slices.ContainsFunc(members, func(m *v1.Member) bool { return m.GetId() == callerID }) {
 		return o.kind(store.InvalidContent, nil)
 	}
+	digest, ok := strings.CutPrefix(c.GetProtocolSha256(), "sha256:")
+	if !ok || !lowerHex(digest, 64) {
+		return o.kind(store.InvalidContent, nil)
+	}
 	k, err := l.key(o, registrationType, c.GetTopicId(), c.GetProtocolId(), record.GetId())
 	if err != nil {
 		return err
 	}
-	if err := l.free(o, k); err != nil {
+	// A registration's id is held across the topic's protocols, as a prop's is.
+	of, err := l.key(o, registrationOf, record.GetId())
+	if err != nil {
 		return err
 	}
-	return l.put(o, k, record)
+	for _, hk := range []string{k, of} {
+		if err := l.free(o, hk); err != nil {
+			return err
+		}
+	}
+	if err := l.put(o, k, record); err != nil {
+		return err
+	}
+	return l.put(o, of, heldBy{ID: c.GetProtocolId()})
 }
 
 // ListProtocolRegistrations returns a protocol's registrations oldest first:

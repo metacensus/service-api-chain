@@ -442,10 +442,11 @@ func TestLedger_CreateProtocolRegistration(t *testing.T) {
 		then func(t *testing.T, w *world)
 	}{
 		{
-			name: "success - stored as canonical JSON under (topic, protocol, id)",
+			name: "success - stored as canonical JSON under (topic, protocol, id), and its id held by its protocol",
 			call: asAda(reg),
 			then: func(t *testing.T, w *world) {
 				assertRaw(t, w.raw("registration", topicID, protocolID, regID), string(canonical(t, reg)))
+				assertRaw(t, w.raw("registrationof", regID), fmt.Sprintf(`{"id":%q}`, protocolID))
 			},
 		},
 		{
@@ -458,6 +459,20 @@ func TestLedger_CreateProtocolRegistration(t *testing.T) {
 			},
 			want: store.AlreadyExists,
 		},
+		{
+			name: "error - the same id under another protocol of the topic is AlreadyExists",
+			call: func(w *world, s registrar) error {
+				w.must(func(st store.Store) error {
+					return st.(registrar).CreateProtocolRegistration(ctx, ada.user.GetId(), reg)
+				})
+				return s.CreateProtocolRegistration(ctx, ada.user.GetId(), ada.registration(t, topicID, store.NewID(store.ProtocolID), regID))
+			},
+			want: store.AlreadyExists,
+		},
+		{name: "error - a digest that is unset", call: asAda(withDigest(t, ada, topicID, protocolID, regID, "")), want: store.InvalidContent},
+		{name: "error - a digest without its prefix", call: asAda(withDigest(t, ada, topicID, protocolID, regID, strings.Repeat("ab", 32))), want: store.InvalidContent},
+		{name: "error - a digest of the wrong length", call: asAda(withDigest(t, ada, topicID, protocolID, regID, "sha256:"+strings.Repeat("ab", 31))), want: store.InvalidContent},
+		{name: "error - a digest in upper case", call: asAda(withDigest(t, ada, topicID, protocolID, regID, "sha256:"+strings.Repeat("AB", 32))), want: store.InvalidContent},
 		{
 			name: "error - a caller who is not the signer is Unauthenticated whatever the id",
 			call: func(_ *world, s registrar) error {
@@ -576,4 +591,11 @@ func TestLedger_ListProtocolRegistrations(t *testing.T) {
 			}
 		})
 	}
+}
+
+func withDigest(t *testing.T, p *person, topicID, protocolID, id, digest string) *v1.ProtocolRegistrationSigned {
+	t.Helper()
+	content := &v1.ProtocolRegistration{TopicId: topicID, ProtocolId: protocolID, ProtocolSha256: digest}
+	interp, sig := p.sign(t, content)
+	return &v1.ProtocolRegistrationSigned{Id: id, Recorded: at, AuthorId: p.user.GetId(), Content: content, Interpretation: interp, UserSignature: sig}
 }

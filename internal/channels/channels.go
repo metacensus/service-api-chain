@@ -18,8 +18,8 @@ const (
 
 var Fixed = []string{Users, Topics, orgs}
 
-// Topic names the channel holding topicID's props and votes; a canonical UUID
-// is a valid channel name.
+// Topic names the channel holding topicID's props, votes, papers and protocol
+// registrations; a canonical UUID is a valid channel name.
 func Topic(topicID string) (string, error) {
 	u, err := store.ParseID(store.TopicID, topicID)
 	if err != nil {
