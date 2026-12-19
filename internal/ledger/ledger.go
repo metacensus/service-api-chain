@@ -47,7 +47,7 @@ const (
 	voteType  = "vote"
 
 	registrationType = "registration"
-	registrationOf   = "registrationof"  // (registration) → heldBy its protocol
+	registrationOf   = "registrationof"  // (registration) → heldBy its protocol, across every topic
 	registrationSig  = "registrationsig" // (topic, challenge) → heldBy the registration
 
 	// enrolledType holds a KeySigned under its owner and id; enrolledByType
@@ -622,9 +622,10 @@ func (l *ledger) ListProps(_ context.Context, topicID string) ([]*v1.PropSigned,
 }
 
 // CreateProtocolRegistration holds the registration to its topic and its
-// author, and keeps it under (topic, protocol, id). Both ids come from content,
-// and nothing here checks that the protocol exists or that the digest is its
-// draft's: drafts are not on the ledger, so the layer above checks both.
+// author, and keeps it under (topic, protocol, id), its id once across every
+// topic, and its signed statement once per topic. Drafts are not on the
+// ledger, so nothing here checks that the protocol exists or that the digest
+// is its draft's: the layer above checks both.
 func (l *ledger) CreateProtocolRegistration(_ context.Context, callerID string, record *v1.ProtocolRegistrationSigned) error {
 	const o = op("CreateProtocolRegistration")
 	if err := l.authorize(o, callerID, record.GetContent(), record.GetInterpretation(), record.GetUserSignature()); err != nil {
@@ -657,7 +658,7 @@ func (l *ledger) CreateProtocolRegistration(_ context.Context, callerID string, 
 	if err != nil {
 		return err
 	}
-	// A registration's id is held across the topic's protocols, as a prop's is.
+	// A registration's id is held across every topic and protocol.
 	of, err := l.key(o, registrationOf, record.GetId())
 	if err != nil {
 		return err
