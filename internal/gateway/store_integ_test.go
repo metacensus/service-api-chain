@@ -100,9 +100,10 @@ func deployInProcess(ctx context.Context, f *fabrictest.Fab, srv *grpc.Server, l
 
 func TestStore_Conformance(t *testing.T) {
 	storetest.Run(t, storetest.Harness{
-		Open:       func(t *testing.T) store.Store { return perTopic },
-		Unsigned:   func(t *testing.T) store.Unsigned { return perTopicUnsigned },
-		Signatures: storetest.Hard,
+		Open:                      func(t *testing.T) store.Store { return perTopic },
+		Unsigned:                  func(t *testing.T) store.Unsigned { return perTopicUnsigned },
+		Signatures:                storetest.Hard,
+		RefusesForeignTopicAuthor: true,
 	})
 }
 
@@ -213,7 +214,7 @@ func TestStore_TopicReads(t *testing.T) {
 
 	topicContent := &v1.Topic{Name: "Elections", Description: "voting reform"}
 	interp, sig := ada.Sign(t, storetest.Origin, topicContent)
-	topic := &v1.TopicSigned{Id: store.NewID(store.TopicID), Recorded: timestamppb.Now(), Content: topicContent, Interpretation: interp, UserSignature: sig}
+	topic := &v1.TopicSigned{Id: store.NewID(store.TopicID), Recorded: timestamppb.Now(), AuthorId: adaID, Content: topicContent, Interpretation: interp, UserSignature: sig}
 	if err := perTopic.CreateTopic(ctx, adaID, topic); err != nil {
 		t.Fatalf("CreateTopic: %v", err)
 	}

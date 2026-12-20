@@ -314,11 +314,3 @@ func (s unsignedPapers) ListPapers(ctx context.Context, topicID string) ([]*v1.P
 func (s unsignedPapers) FindPaper(ctx context.Context, topicID, publicationID string) (*v1.Paper, error) {
 	return getRecord[*v1.Paper](ctx, s.chainStore, onTopic(topicID), wire.FindPaper, topicID, publicationID)
 }
-
-// Held to the paper methods library-api#410 adds to store.Unsigned.
-var _ interface {
-	CreatePaper(ctx context.Context, record *v1.Paper) error
-	GetPaper(ctx context.Context, topicID, paperID string) (*v1.Paper, error)
-	ListPapers(ctx context.Context, topicID string) ([]*v1.Paper, error)
-	FindPaper(ctx context.Context, topicID, publicationID string) (*v1.Paper, error)
-} = unsignedPapers{}

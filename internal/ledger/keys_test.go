@@ -121,6 +121,7 @@ func TestLedger_EnrollKeyResolves(t *testing.T) {
 	}
 
 	topic := phone.topic(t, store.NewID(store.TopicID))
+	topic.AuthorId = ada.user.GetId()
 	w.must(func(s store.Store) error { return s.CreateTopic(ctx, ada.user.GetId(), topic) })
 }
 

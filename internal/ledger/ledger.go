@@ -491,6 +491,10 @@ func (l *ledger) CreateTopic(_ context.Context, callerID string, record *v1.Topi
 	if err := validID(o, store.TopicID, record.GetId()); err != nil {
 		return err
 	}
+	// As CreateProp: any channel member can invoke this under any callerID.
+	if record.GetAuthorId() != callerID {
+		return o.kind(store.InvalidContent, nil)
+	}
 	k, err := l.key(o, topicType, record.GetId())
 	if err != nil {
 		return err
@@ -988,7 +992,8 @@ func (l *ledger) heldBy(o op, objectType string, attrs ...string) (string, bool,
 // putPaper holds a paper to a valid id and a topic and
 // publication the registry holds, and its id and its publication to once per
 // topic.
-func (l *ledger) putPaper(o op, record proto.Message, id, topicID, publicationID string) error {
+func (l *ledger) putPaper(o op, record *v1.Paper) error {
+	id, topicID, publicationID := record.GetId(), record.GetTopicId(), record.GetPublicationId()
 	if err := validID(o, store.PaperID, id); err != nil {
 		return err
 	}
@@ -1025,31 +1030,31 @@ func (l *ledger) putPaper(o op, record proto.Message, id, topicID, publicationID
 	return l.put(o, includes, heldBy{ID: id})
 }
 
-// UnsignedPapers is the ledger's papers, which take no caller.
-type UnsignedPapers struct{ *ledger }
+// Papers is the ledger's papers, which take no caller.
+type Papers struct{ *ledger }
 
-func NewUnsignedPapers(kv KV, registry Registry, policy signing.Policy) *UnsignedPapers {
-	return &UnsignedPapers{New(kv, registry, policy)}
+func NewPapers(kv KV, registry Registry, policy signing.Policy) *Papers {
+	return &Papers{New(kv, registry, policy)}
 }
 
 // CreatePaper needs the author the service minted: nothing here can check it.
-func (u *UnsignedPapers) CreatePaper(_ context.Context, record *v1.Paper) error {
+func (u *Papers) CreatePaper(_ context.Context, record *v1.Paper) error {
 	const o = op("CreatePaper")
 	if record.GetAuthorId() == "" {
 		return o.kind(store.InvalidContent, nil)
 	}
-	return u.putPaper(o, record, record.GetId(), record.GetTopicId(), record.GetPublicationId())
+	return u.putPaper(o, record)
 }
 
-func (u *UnsignedPapers) GetPaper(_ context.Context, topicID, paperID string) (*v1.Paper, error) {
+func (u *Papers) GetPaper(_ context.Context, topicID, paperID string) (*v1.Paper, error) {
 	return read[*v1.Paper](u.ledger, "GetPaper", paperType, topicID, paperID)
 }
 
-func (u *UnsignedPapers) ListPapers(_ context.Context, topicID string) ([]*v1.Paper, error) {
+func (u *Papers) ListPapers(_ context.Context, topicID string) ([]*v1.Paper, error) {
 	return list[*v1.Paper](u.ledger, "ListPapers", paperType, topicID)
 }
 
-func (u *UnsignedPapers) FindPaper(ctx context.Context, topicID, publicationID string) (*v1.Paper, error) {
+func (u *Papers) FindPaper(ctx context.Context, topicID, publicationID string) (*v1.Paper, error) {
 	const o = op("FindPaper")
 	id, found, err := u.heldBy(o, includesType, topicID, publicationID)
 	if err != nil {
