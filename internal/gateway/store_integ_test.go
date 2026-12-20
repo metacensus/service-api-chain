@@ -29,7 +29,10 @@ import (
 	"github.com/metacensus/service-api-chain/internal/gateway"
 )
 
-var perTopic store.Store
+var (
+	perTopic         store.Store
+	perTopicUnsigned store.Unsigned
+)
 
 // registrations is the protocol registrations the gateway serves until
 // store.Store declares them.
@@ -67,14 +70,14 @@ func run(m *testing.M) int {
 		f.Close(ctx)
 		return 1
 	}
-	st, _, closeStore, err := gateway.Connect(f.Options(name), f.Provisioner(name, pkgID))
+	st, unsigned, closeStore, err := gateway.Connect(f.Options(name), f.Provisioner(name, pkgID))
 	if err != nil {
 		log.Printf("connect: %v", err)
 		f.Close(ctx)
 		return 1
 	}
 	defer func() { _ = closeStore() }()
-	perTopic = st
+	perTopic, perTopicUnsigned = st, unsigned
 
 	return f.Run(m)
 }
@@ -98,6 +101,7 @@ func deployInProcess(ctx context.Context, f *fabrictest.Fab, srv *grpc.Server, l
 func TestStore_Conformance(t *testing.T) {
 	storetest.Run(t, storetest.Harness{
 		Open:       func(t *testing.T) store.Store { return perTopic },
+		Unsigned:   func(t *testing.T) store.Unsigned { return perTopicUnsigned },
 		Signatures: storetest.Hard,
 	})
 }

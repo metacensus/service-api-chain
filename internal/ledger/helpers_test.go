@@ -91,6 +91,12 @@ type credentialer interface {
 	Credential(ctx context.Context, email string) (id, passwordHash string, err error)
 }
 
+// signedPapers is the ledger's signed ListPapers, called on the ledger rather
+// than through store.Store.
+type signedPapers interface {
+	ListPapers(ctx context.Context, topicID string) ([]*v1.PaperSigned, error)
+}
+
 // registrar is the ledger's protocol registrations, called on the ledger until
 // store.Store declares them.
 type registrar interface {
