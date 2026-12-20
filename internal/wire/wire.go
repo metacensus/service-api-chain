@@ -57,6 +57,12 @@ const (
 	ListPapers                   = "ListPapers"
 	FindPaper                    = "FindPaper"
 
+	// The unsigned papers: a Paper in place of a PaperSigned, under its keys.
+	CreateUnsignedPaper = "CreateUnsignedPaper"
+	GetUnsignedPaper    = "GetUnsignedPaper"
+	ListUnsignedPapers  = "ListUnsignedPapers"
+	FindUnsignedPaper   = "FindUnsignedPaper"
+
 	CreatePublicationVersion = "CreatePublicationVersion"
 	GetPublicationVersion    = "GetPublicationVersion"
 	ListPublicationVersions  = "ListPublicationVersions"

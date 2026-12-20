@@ -322,3 +322,32 @@ func failure(op string, err error) error {
 	}
 	return fmt.Errorf("%s: %w", op, err)
 }
+
+// unsignedPapers is the chain store's unsigned papers, which take no caller.
+// Its methods shadow the signed ones on the chain store until store.Store
+// drops them; the papers sit on their topic's channel.
+type unsignedPapers struct{ *chainStore }
+
+func (s unsignedPapers) CreatePaper(ctx context.Context, record *v1.Paper) error {
+	return s.unsigned(ctx, onTopic(record.GetTopicId()), wire.CreateUnsignedPaper, record)
+}
+
+func (s unsignedPapers) GetPaper(ctx context.Context, topicID, paperID string) (*v1.Paper, error) {
+	return getRecord[*v1.Paper](ctx, s.chainStore, onTopic(topicID), wire.GetUnsignedPaper, topicID, paperID)
+}
+
+func (s unsignedPapers) ListPapers(ctx context.Context, topicID string) ([]*v1.Paper, error) {
+	return listRecords[*v1.Paper](ctx, s.chainStore, onTopic(topicID), wire.ListUnsignedPapers, topicID)
+}
+
+func (s unsignedPapers) FindPaper(ctx context.Context, topicID, publicationID string) (*v1.Paper, error) {
+	return getRecord[*v1.Paper](ctx, s.chainStore, onTopic(topicID), wire.FindUnsignedPaper, topicID, publicationID)
+}
+
+// Held to the paper methods library-api#410 adds to store.Unsigned.
+var _ interface {
+	CreatePaper(ctx context.Context, record *v1.Paper) error
+	GetPaper(ctx context.Context, topicID, paperID string) (*v1.Paper, error)
+	ListPapers(ctx context.Context, topicID string) ([]*v1.Paper, error)
+	FindPaper(ctx context.Context, topicID, publicationID string) (*v1.Paper, error)
+} = unsignedPapers{}
