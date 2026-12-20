@@ -19,17 +19,18 @@ import (
 	"github.com/metacensus/service-api-chain/internal/config"
 )
 
-// Connect dials the peer named by o and returns the store over its chaincode
-// and a close func that releases the gateway and then the connection. A nil
-// provision leaves topic channels to whoever runs the network.
-func Connect(o config.Fabric, provision channels.Provision) (store.Store, func() error, error) {
+// Connect dials the peer named by o and returns the store over its chaincode,
+// the unsigned store over the same connection, and a close func that releases
+// the gateway and then the connection. A nil provision leaves topic channels
+// to whoever runs the network.
+func Connect(o config.Fabric, provision channels.Provision) (store.Store, store.Unsigned, func() error, error) {
 	id, sign, err := loadIdentity(o)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	conn, err := dial(o)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	gw, err := client.Connect(id,
 		client.WithSign(sign),
@@ -40,14 +41,15 @@ func Connect(o config.Fabric, provision channels.Provision) (store.Store, func()
 		client.WithCommitStatusTimeout(time.Minute),
 	)
 	if err != nil {
-		return nil, nil, errors.Join(fmt.Errorf("gateway: connect: %w", err), conn.Close())
+		return nil, nil, nil, errors.Join(fmt.Errorf("gateway: connect: %w", err), conn.Close())
 	}
 
 	closeAll := func() error { return errors.Join(gw.Close(), conn.Close()) }
 	contract := func(channel string) invoker {
 		return contractInvoker{gw.GetNetwork(channel).GetContract(o.Chaincode)}
 	}
-	return newStore(contract, provision), closeAll, nil
+	st := newStore(contract, provision)
+	return st, unsignedPapers{st.(*chainStore)}, closeAll, nil
 }
 
 func loadIdentity(o config.Fabric) (*identity.X509Identity, identity.Sign, error) {

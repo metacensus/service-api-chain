@@ -114,7 +114,7 @@ func TestConformance(t *testing.T) {
 	})
 	storetest.RunUnsigned(t, storetest.UnsignedHarness{
 		Open: func(t *testing.T) store.Unsigned {
-			return newStore(n.contract, n.create).(store.Unsigned)
+			return unsignedPapers{newStore(n.contract, n.create).(*chainStore)}
 		},
 	})
 }
@@ -130,7 +130,7 @@ func noSuchChannel(channel string) error {
 // chaincode: storetest holds neither case.
 func TestStore_FindPublicationByIdentifiers(t *testing.T) {
 	n := newNetwork()
-	s := newStore(n.contract, n.create).(store.Unsigned)
+	s := unsignedPapers{newStore(n.contract, n.create).(*chainStore)}
 	ctx := t.Context()
 	doi := &v1.Identifier{Scheme: v1.Identifier_Doi, Value: "10.1/x"}
 	pub := &v1.Publication{Id: store.NewID(store.PublicationID), Identifiers: []*v1.Identifier{doi}}

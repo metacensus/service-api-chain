@@ -33,7 +33,7 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
-	st, closeGateway, err := gateway.Connect(cfg.Fabric, nil)
+	st, unsigned, closeGateway, err := gateway.Connect(cfg.Fabric, nil)
 	if err != nil {
 		return err
 	}
@@ -45,15 +45,17 @@ func run(logger *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	return service.New(serviceConfig(st, cfg, time.Now)).Serve(ctx, cfg.Port, logger)
+	return service.New(serviceConfig(st, unsigned, cfg, time.Now)).Serve(ctx, cfg.Port, logger)
 }
 
-// serviceConfig holds device links in this process's memory, read against the
+// serviceConfig takes the unsigned store apart from the store, so the
+// publication and paper routes are served whatever st is. It holds device links in this process's memory, read against the
 // clock the service stamps with and held to the policy the chaincode holds a
 // user's signature to.
-func serviceConfig(st store.Store, cfg config.Service, now func() time.Time) service.Config {
+func serviceConfig(st store.Store, unsigned store.Unsigned, cfg config.Service, now func() time.Time) service.Config {
 	return service.Config{
 		Store:       st,
+		Unsigned:    unsigned,
 		Now:         now,
 		DeviceLinks: devicelinks.New(now, signing.ParticipantPolicy(cfg.AllowedOrigins...)),
 	}

@@ -67,7 +67,7 @@ func run(m *testing.M) int {
 		f.Close(ctx)
 		return 1
 	}
-	st, closeStore, err := gateway.Connect(f.Options(name), f.Provisioner(name, pkgID))
+	st, _, closeStore, err := gateway.Connect(f.Options(name), f.Provisioner(name, pkgID))
 	if err != nil {
 		log.Printf("connect: %v", err)
 		f.Close(ctx)

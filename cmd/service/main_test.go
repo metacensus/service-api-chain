@@ -15,7 +15,7 @@ import (
 func TestServiceConfig_DeviceLinks(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
 	clock := func() time.Time { return now }
-	cfg := serviceConfig(nil, config.Service{AllowedOrigins: []string{"https://app.example"}}, clock)
+	cfg := serviceConfig(nil, nil, config.Service{AllowedOrigins: []string{"https://app.example"}}, clock)
 	if cfg.DeviceLinks == nil {
 		t.Fatal("DeviceLinks is nil: the device-link routes would answer 503")
 	}
