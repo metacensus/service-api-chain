@@ -128,6 +128,15 @@ func TestLedger_Writes(t *testing.T) {
 			want: store.InvalidContent,
 		},
 		{
+			name: "error - CreateTopic author_id is not the caller",
+			call: func(w *world, s store.Store) error {
+				rec := ada.topic(t, store.NewID(store.TopicID))
+				rec.AuthorId = store.NewID(store.UserID)
+				return s.CreateTopic(ctx, caller, rec)
+			},
+			want: store.InvalidContent,
+		},
+		{
 			name: "error - CreateTopic id that is not a topic id",
 			call: func(w *world, s store.Store) error { return s.CreateTopic(ctx, caller, ada.topic(t, "t")) },
 			want: store.InvalidContent,

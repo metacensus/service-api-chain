@@ -50,7 +50,7 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 	case wire.CreatePublicationVersion:
 		return unsigned(ctx, args, &v1.PublicationVersion{}, s.CreatePublicationVersion)
 	case wire.CreatePaper:
-		return unsigned(ctx, args, &v1.Paper{}, ledger.NewUnsignedPapers(kv, registry, policy).CreatePaper)
+		return unsigned(ctx, args, &v1.Paper{}, ledger.NewPapers(kv, registry, policy).CreatePaper)
 
 	case wire.Credential:
 		a, err := wire.DecodeStrings(args, 1)
@@ -80,11 +80,11 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		})
 	case wire.GetPaper:
 		return get(args, 2, func(a []string) (*v1.Paper, error) {
-			return ledger.NewUnsignedPapers(kv, registry, policy).GetPaper(ctx, a[0], a[1])
+			return ledger.NewPapers(kv, registry, policy).GetPaper(ctx, a[0], a[1])
 		})
 	case wire.FindPaper:
 		return get(args, 2, func(a []string) (*v1.Paper, error) {
-			return ledger.NewUnsignedPapers(kv, registry, policy).FindPaper(ctx, a[0], a[1])
+			return ledger.NewPapers(kv, registry, policy).FindPaper(ctx, a[0], a[1])
 		})
 	case wire.GetPublicationVersion:
 		return get(args, 1, func(a []string) (*v1.PublicationVersion, error) { return s.GetPublicationVersion(ctx, a[0]) })
@@ -98,7 +98,7 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		return list(args, 1, func(a []string) ([]*v1.PropSigned, error) { return s.ListProps(ctx, a[0]) })
 	case wire.ListPapers:
 		return list(args, 1, func(a []string) ([]*v1.Paper, error) {
-			return ledger.NewUnsignedPapers(kv, registry, policy).ListPapers(ctx, a[0])
+			return ledger.NewPapers(kv, registry, policy).ListPapers(ctx, a[0])
 		})
 	case wire.ListPublicationVersions:
 		return list(args, 1, func(a []string) ([]*v1.PublicationVersion, error) { return s.ListPublicationVersions(ctx, a[0]) })

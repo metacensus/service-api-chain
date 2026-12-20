@@ -12,11 +12,11 @@ import (
 	"github.com/metacensus/service-api-chain/internal/ledger/memkv"
 )
 
-func (w *world) papers(f func(*ledger.UnsignedPapers) error) error {
-	return w.state.Invoke(func(tx *memkv.Tx) error { return f(ledger.NewUnsignedPapers(tx, ledger.Local(tx), policy)) })
+func (w *world) papers(f func(*ledger.Papers) error) error {
+	return w.state.Invoke(func(tx *memkv.Tx) error { return f(ledger.NewPapers(tx, ledger.Local(tx), policy)) })
 }
 
-func TestLedger_UnsignedPapers(t *testing.T) {
+func TestLedger_Papers(t *testing.T) {
 	ctx := context.Background()
 	ada := newPerson(t, "ada")
 	w := newWorld(t)
@@ -28,12 +28,12 @@ func TestLedger_UnsignedPapers(t *testing.T) {
 		return s.CreatePublication(ctx, &v1.Publication{Id: pubID, Recorded: at, Identifiers: []*v1.Identifier{identifier(v1.Identifier_Doi, "10.1/p")}})
 	})
 	paper := &v1.Paper{Id: store.NewID(store.PaperID), TopicId: topicID, PublicationId: pubID, Recorded: at, AuthorId: ada.user.GetId()}
-	if err := w.papers(func(p *ledger.UnsignedPapers) error { return p.CreatePaper(ctx, paper) }); err != nil {
+	if err := w.papers(func(p *ledger.Papers) error { return p.CreatePaper(ctx, paper) }); err != nil {
 		t.Fatalf("CreatePaper: %v", err)
 	}
 
 	t.Run("success - the paper reads back by id, by publication and in its topic's list", func(t *testing.T) {
-		err := w.papers(func(p *ledger.UnsignedPapers) error {
+		err := w.papers(func(p *ledger.Papers) error {
 			got, err := p.GetPaper(ctx, topicID, paper.GetId())
 			if err != nil || !proto.Equal(got, paper) {
 				t.Errorf("GetPaper = (%v, %v), want %v", got, err, paper)
@@ -74,11 +74,11 @@ func TestLedger_UnsignedPapers(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assertKind(t, w.papers(func(p *ledger.UnsignedPapers) error { return p.CreatePaper(ctx, tt.record) }), tt.want)
+			assertKind(t, w.papers(func(p *ledger.Papers) error { return p.CreatePaper(ctx, tt.record) }), tt.want)
 		})
 	}
 	t.Run("error - an unknown paper and an unincluded publication are NotFound", func(t *testing.T) {
-		_ = w.papers(func(p *ledger.UnsignedPapers) error {
+		_ = w.papers(func(p *ledger.Papers) error {
 			_, err := p.GetPaper(ctx, topicID, store.NewID(store.PaperID))
 			assertKind(t, err, store.NotFound)
 			_, err = p.FindPaper(ctx, topicID, store.NewID(store.PublicationID))

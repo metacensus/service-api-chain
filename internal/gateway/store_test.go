@@ -324,7 +324,7 @@ func TestStore_List(t *testing.T) {
 // The unsigned papers cross the gateway's real encoding into the chaincode's
 // real dispatch, over a memkv per channel, and a screening prop naming one is
 // accepted on its topic's channel.
-func TestNetwork_UnsignedPapers(t *testing.T) {
+func TestNetwork_Papers(t *testing.T) {
 	n := newNetwork()
 	s := n.unsigned()
 	cs := s.chainStore

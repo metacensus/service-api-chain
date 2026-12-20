@@ -23,7 +23,7 @@ func (m member) topic(t *testing.T, recorded time.Time) *v1.TopicSigned {
 	t.Helper()
 	content := &v1.Topic{Name: "a topic", Description: "described"}
 	interp, sig := m.Sign(t, storetest.Origin, content)
-	return &v1.TopicSigned{Id: store.NewID(store.TopicID), Recorded: timestamppb.New(recorded), Content: content, Interpretation: interp, UserSignature: sig}
+	return &v1.TopicSigned{Id: store.NewID(store.TopicID), Recorded: timestamppb.New(recorded), AuthorId: m.id, Content: content, Interpretation: interp, UserSignature: sig}
 }
 
 func (m member) prop(t *testing.T, topicID string) *v1.PropSigned {
