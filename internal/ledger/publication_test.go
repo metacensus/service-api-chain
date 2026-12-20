@@ -13,7 +13,7 @@ import (
 
 // invokeUnsigned runs f against the world as a store.Unsigned.
 func (w *world) invokeUnsigned(f func(store.Unsigned) error) error {
-	return w.state.Invoke(func(tx *memkv.Tx) error { return f(ledger.NewUnsignedPapers(tx, ledger.Local(tx), policy)) })
+	return w.papers(func(p *ledger.UnsignedPapers) error { return f(p) })
 }
 
 func (w *world) mustUnsigned(f func(store.Unsigned) error) {

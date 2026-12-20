@@ -985,16 +985,7 @@ func (l *ledger) heldBy(o op, objectType string, attrs ...string) (string, bool,
 	return rec.ID, found, err
 }
 
-func (l *ledger) CreatePaper(_ context.Context, callerID string, record *v1.PaperSigned) error {
-	const o = op("CreatePaper")
-	c := record.GetContent()
-	if err := l.authorize(o, callerID, c, record.GetInterpretation(), record.GetUserSignature()); err != nil {
-		return err
-	}
-	return l.putPaper(o, record, record.GetId(), c.GetTopicId(), c.GetPublicationId())
-}
-
-// putPaper holds a paper, signed or not, to a valid id and a topic and
+// putPaper holds a paper to a valid id and a topic and
 // publication the registry holds, and its id and its publication to once per
 // topic.
 func (l *ledger) putPaper(o op, record proto.Message, id, topicID, publicationID string) error {
@@ -1034,29 +1025,7 @@ func (l *ledger) putPaper(o op, record proto.Message, id, topicID, publicationID
 	return l.put(o, includes, heldBy{ID: id})
 }
 
-func (l *ledger) GetPaper(_ context.Context, topicID, paperID string) (*v1.PaperSigned, error) {
-	return read[*v1.PaperSigned](l, "GetPaper", paperType, topicID, paperID)
-}
-
-func (l *ledger) ListPapers(_ context.Context, topicID string) ([]*v1.PaperSigned, error) {
-	return list[*v1.PaperSigned](l, "ListPapers", paperType, topicID)
-}
-
-func (l *ledger) FindPaper(ctx context.Context, topicID, publicationID string) (*v1.PaperSigned, error) {
-	const o = op("FindPaper")
-	id, found, err := l.heldBy(o, includesType, topicID, publicationID)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		return nil, o.kind(store.NotFound, nil)
-	}
-	return l.GetPaper(ctx, topicID, id)
-}
-
-// UnsignedPapers is the ledger's unsigned papers, which take no caller. They
-// sit in place of the signed ones, under their keys, so a prop's subject check
-// holds either; a ledger holds one kind.
+// UnsignedPapers is the ledger's papers, which take no caller.
 type UnsignedPapers struct{ *ledger }
 
 func NewUnsignedPapers(kv KV, registry Registry, policy signing.Policy) *UnsignedPapers {

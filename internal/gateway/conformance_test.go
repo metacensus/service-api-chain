@@ -31,6 +31,11 @@ type network struct {
 	states map[string]*memkv.Store
 }
 
+// unsigned is a store over the network, its papers and publications unsigned.
+func (n *network) unsigned() unsignedPapers {
+	return unsignedPapers{newStore(n.contract, n.create).(*chainStore)}
+}
+
 func newNetwork() *network {
 	n := &network{states: map[string]*memkv.Store{}}
 	for _, ch := range channels.Fixed {
@@ -111,13 +116,13 @@ func TestConformance(t *testing.T) {
 	storetest.Run(t, storetest.Harness{
 		Open: func(*testing.T) store.Store { return newStore(n.contract, n.create) },
 		Unsigned: func(*testing.T) store.Unsigned {
-			return unsignedPapers{newStore(n.contract, n.create).(*chainStore)}
+			return n.unsigned()
 		},
 		Signatures: storetest.Hard,
 	})
 	storetest.RunUnsigned(t, storetest.UnsignedHarness{
 		Open: func(t *testing.T) store.Unsigned {
-			return unsignedPapers{newStore(n.contract, n.create).(*chainStore)}
+			return n.unsigned()
 		},
 	})
 }
@@ -133,7 +138,7 @@ func noSuchChannel(channel string) error {
 // chaincode: storetest holds neither case.
 func TestStore_FindPublicationByIdentifiers(t *testing.T) {
 	n := newNetwork()
-	s := unsignedPapers{newStore(n.contract, n.create).(*chainStore)}
+	s := n.unsigned()
 	ctx := t.Context()
 	doi := &v1.Identifier{Scheme: v1.Identifier_Doi, Value: "10.1/x"}
 	pub := &v1.Publication{Id: store.NewID(store.PublicationID), Identifiers: []*v1.Identifier{doi}}

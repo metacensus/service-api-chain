@@ -9,23 +9,17 @@ import (
 	"github.com/metacensus/library-api/go/store"
 )
 
-// A version and a file live on metacensus.topics beside their publication,
-// each keyed under the publication so one scan lists them.
+// A version lives on metacensus.topics beside its publication, keyed under it
+// so one scan lists them.
 const (
 	versionType   = "version"   // (publication, version) → the version
 	versionOfType = "versionof" // (version) → heldBy its publication
 	stageType     = "stage"     // (publication, stage, published) → heldBy the version
-	fileType      = "file"      // (publication, file) → the file
-	fileOfType    = "fileof"    // (file) → heldBy its publication
-	digestType    = "digest"    // (version, sha256) → heldBy the file
 )
 
-// The id kinds of a version and a file, as library-api#197 names them; store
-// declares them beside the methods below.
-const (
-	versionKind store.IDKind = "version"
-	fileKind    store.IDKind = "file"
-)
+// The id kind of a version, as library-api#197 names it; store declares it
+// beside the methods below.
+const versionKind store.IDKind = "version"
 
 func (l *ledger) hasPublication(o op, id string) (bool, error) {
 	k, err := l.kv.Key(publicationType, id)
@@ -127,56 +121,6 @@ func (l *ledger) mustPublication(o op, id string) error {
 	return nil
 }
 
-func (l *ledger) CreatePublicationFile(_ context.Context, callerID string, record *v1.PublicationFileSigned) error {
-	const o = op("CreatePublicationFile")
-	c := record.GetContent()
-	if err := l.authorize(o, callerID, c, record.GetInterpretation(), record.GetUserSignature()); err != nil {
-		return err
-	}
-	// Any channel member can invoke this under any callerID, so the uploader
-	// is held here, not trusted from the service.
-	if record.GetAuthorId() != callerID {
-		return o.kind(store.InvalidContent, nil)
-	}
-	if err := validID(o, fileKind, record.GetId()); err != nil {
-		return err
-	}
-	if !lowerHex(c.GetSha256(), 64) {
-		return o.kind(store.InvalidContent, nil)
-	}
-	publicationID, found, err := l.publicationOf(o, c.GetPublicationVersionId())
-	if err != nil {
-		return err
-	}
-	if !found {
-		return o.kind(store.InvalidContent, nil)
-	}
-	k, err := l.key(o, fileType, publicationID, record.GetId())
-	if err != nil {
-		return err
-	}
-	of, err := l.key(o, fileOfType, record.GetId())
-	if err != nil {
-		return err
-	}
-	digest, err := l.key(o, digestType, c.GetPublicationVersionId(), c.GetSha256())
-	if err != nil {
-		return err
-	}
-	for _, hk := range []string{k, of, digest} {
-		if err := l.free(o, hk); err != nil {
-			return err
-		}
-	}
-	if err := l.put(o, k, record); err != nil {
-		return err
-	}
-	if err := l.put(o, of, heldBy{ID: publicationID}); err != nil {
-		return err
-	}
-	return l.put(o, digest, heldBy{ID: record.GetId()})
-}
-
 // lowerHex is whether s is n lowercase hex digits.
 func lowerHex(s string, n int) bool {
 	if len(s) != n {
@@ -188,21 +132,4 @@ func lowerHex(s string, n int) bool {
 		}
 	}
 	return true
-}
-
-// GetPublicationFile reads an id the world state cannot hold as no file.
-func (l *ledger) GetPublicationFile(_ context.Context, publicationID, fileID string) (*v1.PublicationFileSigned, error) {
-	const o = op("GetPublicationFile")
-	if _, err := l.kv.Key(fileType, publicationID, fileID); err != nil {
-		return nil, o.kind(store.NotFound, nil)
-	}
-	return read[*v1.PublicationFileSigned](l, o, fileType, publicationID, fileID)
-}
-
-func (l *ledger) ListPublicationFiles(_ context.Context, publicationID string) ([]*v1.PublicationFileSigned, error) {
-	const o = op("ListPublicationFiles")
-	if err := l.mustPublication(o, publicationID); err != nil {
-		return nil, err
-	}
-	return list[*v1.PublicationFileSigned](l, o, fileType, publicationID)
 }

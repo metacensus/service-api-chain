@@ -319,10 +319,6 @@ func TestStore_List(t *testing.T) {
 		}})
 	runList(t, listCase[*v1.VoteSigned]{name: "ListVotes", method: wire.ListVotes, args: []string{topicID, propID}, want: []*v1.VoteSigned{vote},
 		call: func(s store.Store) ([]*v1.VoteSigned, error) { return s.ListVotes(t.Context(), topicID, propID) }})
-	runList(t, listCase[*v1.PaperSigned]{name: "ListPapers", method: wire.ListPapers, args: []string{topicID}, want: []*v1.PaperSigned{{Content: &v1.Paper{TopicId: topicID}}},
-		call: func(s store.Store) ([]*v1.PaperSigned, error) {
-			return s.(*chainStore).ListPapers(t.Context(), topicID)
-		}})
 }
 
 // The unsigned papers cross the gateway's real encoding into the chaincode's
@@ -330,8 +326,8 @@ func TestStore_List(t *testing.T) {
 // accepted on its topic's channel.
 func TestNetwork_UnsignedPapers(t *testing.T) {
 	n := newNetwork()
-	cs := newStore(n.contract, n.create).(*chainStore)
-	s := unsignedPapers{cs}
+	s := n.unsigned()
+	cs := s.chainStore
 	ctx := t.Context()
 	p := fabrictest.NewPerson(t)
 	u := p.User(t, storetest.Origin, store.NewID(store.UserID), "ada@example.test")
