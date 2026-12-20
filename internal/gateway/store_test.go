@@ -6,13 +6,17 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
 	"github.com/metacensus/library-api/go/store"
+	"github.com/metacensus/library-api/go/store/storetest"
 
+	"github.com/metacensus/service-api-chain/internal/fabrictest"
 	"github.com/metacensus/service-api-chain/internal/wire"
 )
 
@@ -317,4 +321,66 @@ func TestStore_List(t *testing.T) {
 		call: func(s store.Store) ([]*v1.VoteSigned, error) { return s.ListVotes(t.Context(), topicID, propID) }})
 	runList(t, listCase[*v1.PaperSigned]{name: "ListPapers", method: wire.ListPapers, args: []string{topicID}, want: []*v1.PaperSigned{{Content: &v1.Paper{TopicId: topicID}}},
 		call: func(s store.Store) ([]*v1.PaperSigned, error) { return s.ListPapers(t.Context(), topicID) }})
+}
+
+// The unsigned papers cross the gateway's real encoding into the chaincode's
+// real dispatch, over a memkv per channel, and a screening prop naming one is
+// accepted on its topic's channel.
+func TestNetwork_UnsignedPapers(t *testing.T) {
+	n := newNetwork()
+	cs := newStore(n.contract, n.create).(*chainStore)
+	s := unsignedPapers{cs}
+	ctx := t.Context()
+	p := fabrictest.NewPerson(t)
+	u := p.User(t, storetest.Origin, store.NewID(store.UserID), "ada@example.test")
+	if err := cs.EnrollUser(ctx, u, p.PublicKey, "hash"); err != nil {
+		t.Fatal(err)
+	}
+	ada := member{Person: p, id: u.GetId()}
+	topic := ada.topic(t, time.Unix(1_700_000_000, 0).UTC())
+	if err := cs.CreateTopic(ctx, ada.id, topic); err != nil {
+		t.Fatal(err)
+	}
+	pub := &v1.Publication{Id: store.NewID(store.PublicationID), Identifiers: []*v1.Identifier{{Scheme: v1.Identifier_Doi, Value: "10.1/p"}}}
+	if err := cs.CreatePublication(ctx, pub); err != nil {
+		t.Fatal(err)
+	}
+	paper := &v1.Paper{Id: store.NewID(store.PaperID), TopicId: topic.GetId(), PublicationId: pub.GetId(), Recorded: timestamppb.Now(), AuthorId: ada.id}
+	if err := s.CreatePaper(ctx, paper); err != nil {
+		t.Fatalf("CreatePaper: %v", err)
+	}
+
+	t.Run("success - the paper reads back by id, by publication and in its topic's list", func(t *testing.T) {
+		got, err := s.GetPaper(ctx, topic.GetId(), paper.GetId())
+		if err != nil || !proto.Equal(got, paper) {
+			t.Errorf("GetPaper = (%v, %v), want %v", got, err, paper)
+		}
+		found, err := s.FindPaper(ctx, topic.GetId(), pub.GetId())
+		if err != nil || !proto.Equal(found, paper) {
+			t.Errorf("FindPaper = (%v, %v), want %v", found, err, paper)
+		}
+		all, err := s.ListPapers(ctx, topic.GetId())
+		if err != nil || len(all) != 1 || !proto.Equal(all[0], paper) {
+			t.Errorf("ListPapers = (%v, %v), want [%v]", all, err, paper)
+		}
+	})
+	t.Run("success - a screening prop naming the paper is accepted", func(t *testing.T) {
+		content := &v1.Prop{TopicId: topic.GetId(), Type: v1.Prop_PaperScreen, Subject: &v1.PropSubject{PaperId: paper.GetId()}}
+		interp, sig := ada.Sign(t, storetest.Origin, content)
+		prop := &v1.PropSigned{Id: store.NewID(store.PropID), AuthorId: ada.id, Content: content, Interpretation: interp, UserSignature: sig}
+		if err := cs.CreateProp(ctx, ada.id, prop); err != nil {
+			t.Fatalf("CreateProp: %v", err)
+		}
+	})
+	t.Run("error - the same id twice is AlreadyExists", func(t *testing.T) {
+		assertKind(t, s.CreatePaper(ctx, paper), store.AlreadyExists)
+	})
+	t.Run("error - a topic with no channel is InvalidContent to write and NotFound to read", func(t *testing.T) {
+		gone := store.NewID(store.TopicID)
+		assertKind(t, s.CreatePaper(ctx, &v1.Paper{Id: store.NewID(store.PaperID), TopicId: gone, PublicationId: pub.GetId()}), store.InvalidContent)
+		_, err := s.ListPapers(ctx, gone)
+		assertKind(t, err, store.NotFound)
+		_, err = s.GetPaper(ctx, topic.GetId(), store.NewID(store.PaperID))
+		assertKind(t, err, store.NotFound)
+	})
 }

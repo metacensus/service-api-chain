@@ -17,6 +17,7 @@ import (
 func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn string, args [][]byte) ([]byte, error) {
 	ctx := context.Background() // the ledger never blocks; there is nothing to cancel
 	s := ledger.New(kv, registry, policy)
+	papers := ledger.NewUnsignedPapers(kv, registry, policy)
 	switch fn {
 	case wire.EnrollUser:
 		record, publicKey, hash, err := wire.DecodeEnrollUser(args)
@@ -51,6 +52,8 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		return unsigned(ctx, args, &v1.PublicationVersion{}, s.CreatePublicationVersion)
 	case wire.CreatePaper:
 		return write(ctx, args, &v1.PaperSigned{}, s.CreatePaper)
+	case wire.CreateUnsignedPaper:
+		return unsigned(ctx, args, &v1.Paper{}, papers.CreatePaper)
 	case wire.CreatePublicationFile:
 		return write(ctx, args, &v1.PublicationFileSigned{}, s.CreatePublicationFile)
 
@@ -84,6 +87,10 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		return get(args, 2, func(a []string) (*v1.PaperSigned, error) { return s.GetPaper(ctx, a[0], a[1]) })
 	case wire.FindPaper:
 		return get(args, 2, func(a []string) (*v1.PaperSigned, error) { return s.FindPaper(ctx, a[0], a[1]) })
+	case wire.GetUnsignedPaper:
+		return get(args, 2, func(a []string) (*v1.Paper, error) { return papers.GetPaper(ctx, a[0], a[1]) })
+	case wire.FindUnsignedPaper:
+		return get(args, 2, func(a []string) (*v1.Paper, error) { return papers.FindPaper(ctx, a[0], a[1]) })
 	case wire.GetPublicationVersion:
 		return get(args, 1, func(a []string) (*v1.PublicationVersion, error) { return s.GetPublicationVersion(ctx, a[0]) })
 	case wire.GetPublicationFile:
@@ -98,6 +105,8 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		return list(args, 1, func(a []string) ([]*v1.PropSigned, error) { return s.ListProps(ctx, a[0]) })
 	case wire.ListPapers:
 		return list(args, 1, func(a []string) ([]*v1.PaperSigned, error) { return s.ListPapers(ctx, a[0]) })
+	case wire.ListUnsignedPapers:
+		return list(args, 1, func(a []string) ([]*v1.Paper, error) { return papers.ListPapers(ctx, a[0]) })
 	case wire.ListPublicationVersions:
 		return list(args, 1, func(a []string) ([]*v1.PublicationVersion, error) { return s.ListPublicationVersions(ctx, a[0]) })
 	case wire.ListPublicationFiles:

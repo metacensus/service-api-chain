@@ -57,6 +57,12 @@ const (
 	ListPapers                   = "ListPapers"
 	FindPaper                    = "FindPaper"
 
+	// The unsigned papers: the same records' keys on the ledger, a Paper in place of a PaperSigned.
+	CreateUnsignedPaper = "CreateUnsignedPaper"
+	GetUnsignedPaper    = "GetUnsignedPaper"
+	ListUnsignedPapers  = "ListUnsignedPapers"
+	FindUnsignedPaper   = "FindUnsignedPaper"
+
 	CreatePublicationVersion = "CreatePublicationVersion"
 	GetPublicationVersion    = "GetPublicationVersion"
 	ListPublicationVersions  = "ListPublicationVersions"
