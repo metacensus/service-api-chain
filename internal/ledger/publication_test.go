@@ -7,12 +7,13 @@ import (
 	"github.com/metacensus/library-api/go/store"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/metacensus/service-api-chain/internal/ledger"
 	"github.com/metacensus/service-api-chain/internal/ledger/memkv"
 )
 
 // invokeUnsigned runs f against the world as a store.Unsigned.
 func (w *world) invokeUnsigned(f func(store.Unsigned) error) error {
-	return w.invoke(func(s store.Store) error { return f(s.(store.Unsigned)) })
+	return w.state.Invoke(func(tx *memkv.Tx) error { return f(ledger.NewUnsignedPapers(tx, ledger.Local(tx), policy)) })
 }
 
 func (w *world) mustUnsigned(f func(store.Unsigned) error) {

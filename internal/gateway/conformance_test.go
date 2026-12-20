@@ -109,7 +109,10 @@ func peerError(err error) error {
 func TestConformance(t *testing.T) {
 	n := newNetwork()
 	storetest.Run(t, storetest.Harness{
-		Open:       func(*testing.T) store.Store { return newStore(n.contract, n.create) },
+		Open: func(*testing.T) store.Store { return newStore(n.contract, n.create) },
+		Unsigned: func(*testing.T) store.Unsigned {
+			return unsignedPapers{newStore(n.contract, n.create).(*chainStore)}
+		},
 		Signatures: storetest.Hard,
 	})
 	storetest.RunUnsigned(t, storetest.UnsignedHarness{
