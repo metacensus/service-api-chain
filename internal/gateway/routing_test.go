@@ -57,7 +57,10 @@ func TestRouting(t *testing.T) {
 		{name: "ListVotes on the topic's channel", channel: topicChannel, method: wire.ListVotes,
 			call: func(s store.Store) error { _, err := s.ListVotes(t.Context(), topicID, propID); return err }},
 		{name: "ListPapers on the topic's channel", channel: topicChannel, method: wire.ListPapers,
-			call: func(s store.Store) error { _, err := s.(*chainStore).ListPapers(t.Context(), topicID); return err }},
+			call: func(s store.Store) error {
+				_, err := unsignedPapers{s.(*chainStore)}.ListPapers(t.Context(), topicID)
+				return err
+			}},
 	}
 	for _, tt := range tests {
 		t.Run("success - "+tt.name, func(t *testing.T) {
@@ -131,10 +134,9 @@ func TestRouting_Members(t *testing.T) {
 	}
 }
 
-// A publication's versions and files live beside it on metacensus.topics.
-func TestRouting_PublicationVersionsAndFiles(t *testing.T) {
+// A publication's versions live beside it on metacensus.topics.
+func TestRouting_PublicationVersions(t *testing.T) {
 	version := &v1.PublicationVersion{Id: "v1", PublicationId: "p1"}
-	file := &v1.PublicationFileSigned{Id: "f1", Content: &v1.PublicationFile{PublicationVersionId: "v1"}}
 	tests := []struct {
 		name   string
 		out    []byte
@@ -149,12 +151,6 @@ func TestRouting_PublicationVersionsAndFiles(t *testing.T) {
 			call: func(s *chainStore) error { _, err := s.GetPublicationVersion(t.Context(), "v1"); return err }},
 		{name: "ListPublicationVersions", out: mustList(t, []*v1.PublicationVersion{version}), method: wire.ListPublicationVersions, args: wire.EncodeStrings("p1"),
 			call: func(s *chainStore) error { _, err := s.ListPublicationVersions(t.Context(), "p1"); return err }},
-		{name: "CreatePublicationFile", submit: true, method: wire.CreatePublicationFile, args: [][]byte{[]byte("u1"), mustRecord(t, file)},
-			call: func(s *chainStore) error { return s.CreatePublicationFile(t.Context(), "u1", file) }},
-		{name: "GetPublicationFile", out: mustRecord(t, file), method: wire.GetPublicationFile, args: wire.EncodeStrings("p1", "f1"),
-			call: func(s *chainStore) error { _, err := s.GetPublicationFile(t.Context(), "p1", "f1"); return err }},
-		{name: "ListPublicationFiles", out: mustList(t, []*v1.PublicationFileSigned{file}), method: wire.ListPublicationFiles, args: wire.EncodeStrings("p1"),
-			call: func(s *chainStore) error { _, err := s.ListPublicationFiles(t.Context(), "p1"); return err }},
 	}
 	for _, tt := range tests {
 		t.Run("success - "+tt.name+" on the topics channel", func(t *testing.T) {
@@ -265,7 +261,10 @@ func TestRouting_MissingChannel(t *testing.T) {
 		{name: "ListVotes is NotFound", refusal: "evaluate", want: store.NotFound,
 			call: func(s store.Store) error { _, err := s.ListVotes(t.Context(), topicID, propID); return err }},
 		{name: "ListPapers is NotFound", refusal: "evaluate", want: store.NotFound,
-			call: func(s store.Store) error { _, err := s.(*chainStore).ListPapers(t.Context(), topicID); return err }},
+			call: func(s store.Store) error {
+				_, err := unsignedPapers{s.(*chainStore)}.ListPapers(t.Context(), topicID)
+				return err
+			}},
 		{name: "GetTopic on the topics channel stays Unavailable", refusal: "evaluate", want: store.Unavailable,
 			call: func(s store.Store) error { _, err := s.GetTopic(t.Context(), topicID); return err }},
 		{name: "EnrollUser on the users channel stays unclassified", refusal: "submit", want: "",

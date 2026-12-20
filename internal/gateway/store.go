@@ -98,18 +98,10 @@ func (s *chainStore) CreatePublication(ctx context.Context, record *v1.Publicati
 	return s.unsigned(ctx, on(channels.Topics), wire.CreatePublication, record)
 }
 
-// A publication's versions and files live beside it, on metacensus.topics.
+// A publication's versions live beside it, on metacensus.topics.
 
 func (s *chainStore) CreatePublicationVersion(ctx context.Context, record *v1.PublicationVersion) error {
 	return s.unsigned(ctx, on(channels.Topics), wire.CreatePublicationVersion, record)
-}
-
-func (s *chainStore) CreatePublicationFile(ctx context.Context, callerID string, record *v1.PublicationFileSigned) error {
-	return s.write(ctx, on(channels.Topics), wire.CreatePublicationFile, callerID, record)
-}
-
-func (s *chainStore) CreatePaper(ctx context.Context, callerID string, record *v1.PaperSigned) error {
-	return s.write(ctx, onTopic(record.GetContent().GetTopicId()), wire.CreatePaper, callerID, record)
 }
 
 func (s *chainStore) Credential(ctx context.Context, email string) (id, passwordHash string, err error) {
@@ -168,18 +160,6 @@ func (s *chainStore) GetPublicationVersion(ctx context.Context, id string) (*v1.
 	return getRecord[*v1.PublicationVersion](ctx, s, on(channels.Topics), wire.GetPublicationVersion, id)
 }
 
-func (s *chainStore) GetPublicationFile(ctx context.Context, publicationID, fileID string) (*v1.PublicationFileSigned, error) {
-	return getRecord[*v1.PublicationFileSigned](ctx, s, on(channels.Topics), wire.GetPublicationFile, publicationID, fileID)
-}
-
-func (s *chainStore) GetPaper(ctx context.Context, topicID, paperID string) (*v1.PaperSigned, error) {
-	return getRecord[*v1.PaperSigned](ctx, s, onTopic(topicID), wire.GetPaper, topicID, paperID)
-}
-
-func (s *chainStore) FindPaper(ctx context.Context, topicID, publicationID string) (*v1.PaperSigned, error) {
-	return getRecord[*v1.PaperSigned](ctx, s, onTopic(topicID), wire.FindPaper, topicID, publicationID)
-}
-
 func (s *chainStore) ListUsers(ctx context.Context) ([]*v1.UserSigned, error) {
 	return listRecords[*v1.UserSigned](ctx, s, on(channels.Users), wire.ListUsers)
 }
@@ -198,14 +178,6 @@ func (s *chainStore) ListProps(ctx context.Context, topicID string) ([]*v1.PropS
 
 func (s *chainStore) ListPublicationVersions(ctx context.Context, publicationID string) ([]*v1.PublicationVersion, error) {
 	return listRecords[*v1.PublicationVersion](ctx, s, on(channels.Topics), wire.ListPublicationVersions, publicationID)
-}
-
-func (s *chainStore) ListPublicationFiles(ctx context.Context, publicationID string) ([]*v1.PublicationFileSigned, error) {
-	return listRecords[*v1.PublicationFileSigned](ctx, s, on(channels.Topics), wire.ListPublicationFiles, publicationID)
-}
-
-func (s *chainStore) ListPapers(ctx context.Context, topicID string) ([]*v1.PaperSigned, error) {
-	return listRecords[*v1.PaperSigned](ctx, s, onTopic(topicID), wire.ListPapers, topicID)
 }
 
 func (s *chainStore) ListVotes(ctx context.Context, topicID, propID string) ([]*v1.VoteSigned, error) {
@@ -323,25 +295,24 @@ func failure(op string, err error) error {
 	return fmt.Errorf("%s: %w", op, err)
 }
 
-// unsignedPapers is the chain store's unsigned papers, which take no caller.
-// Its methods shadow the signed ones on the chain store until store.Store
-// drops them; the papers sit on their topic's channel.
+// unsignedPapers is the chain store's papers, which take no caller; they sit
+// on their topic's channel.
 type unsignedPapers struct{ *chainStore }
 
 func (s unsignedPapers) CreatePaper(ctx context.Context, record *v1.Paper) error {
-	return s.unsigned(ctx, onTopic(record.GetTopicId()), wire.CreateUnsignedPaper, record)
+	return s.unsigned(ctx, onTopic(record.GetTopicId()), wire.CreatePaper, record)
 }
 
 func (s unsignedPapers) GetPaper(ctx context.Context, topicID, paperID string) (*v1.Paper, error) {
-	return getRecord[*v1.Paper](ctx, s.chainStore, onTopic(topicID), wire.GetUnsignedPaper, topicID, paperID)
+	return getRecord[*v1.Paper](ctx, s.chainStore, onTopic(topicID), wire.GetPaper, topicID, paperID)
 }
 
 func (s unsignedPapers) ListPapers(ctx context.Context, topicID string) ([]*v1.Paper, error) {
-	return listRecords[*v1.Paper](ctx, s.chainStore, onTopic(topicID), wire.ListUnsignedPapers, topicID)
+	return listRecords[*v1.Paper](ctx, s.chainStore, onTopic(topicID), wire.ListPapers, topicID)
 }
 
 func (s unsignedPapers) FindPaper(ctx context.Context, topicID, publicationID string) (*v1.Paper, error) {
-	return getRecord[*v1.Paper](ctx, s.chainStore, onTopic(topicID), wire.FindUnsignedPaper, topicID, publicationID)
+	return getRecord[*v1.Paper](ctx, s.chainStore, onTopic(topicID), wire.FindPaper, topicID, publicationID)
 }
 
 // Held to the paper methods library-api#410 adds to store.Unsigned.
