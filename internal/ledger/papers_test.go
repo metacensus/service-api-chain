@@ -12,15 +12,7 @@ import (
 	"github.com/metacensus/service-api-chain/internal/ledger/memkv"
 )
 
-// papers is the ledger's unsigned papers, which store.Unsigned will take.
-type papers interface {
-	CreatePaper(ctx context.Context, record *v1.Paper) error
-	GetPaper(ctx context.Context, topicID, paperID string) (*v1.Paper, error)
-	ListPapers(ctx context.Context, topicID string) ([]*v1.Paper, error)
-	FindPaper(ctx context.Context, topicID, publicationID string) (*v1.Paper, error)
-}
-
-func (w *world) papers(f func(papers) error) error {
+func (w *world) papers(f func(*ledger.UnsignedPapers) error) error {
 	return w.state.Invoke(func(tx *memkv.Tx) error { return f(ledger.NewUnsignedPapers(tx, ledger.Local(tx), policy)) })
 }
 
@@ -36,12 +28,12 @@ func TestLedger_UnsignedPapers(t *testing.T) {
 		return s.CreatePublication(ctx, &v1.Publication{Id: pubID, Recorded: at, Identifiers: []*v1.Identifier{identifier(v1.Identifier_Doi, "10.1/p")}})
 	})
 	paper := &v1.Paper{Id: store.NewID(store.PaperID), TopicId: topicID, PublicationId: pubID, Recorded: at, AuthorId: ada.user.GetId()}
-	if err := w.papers(func(p papers) error { return p.CreatePaper(ctx, paper) }); err != nil {
+	if err := w.papers(func(p *ledger.UnsignedPapers) error { return p.CreatePaper(ctx, paper) }); err != nil {
 		t.Fatalf("CreatePaper: %v", err)
 	}
 
 	t.Run("success - the paper reads back by id, by publication and in its topic's list", func(t *testing.T) {
-		err := w.papers(func(p papers) error {
+		err := w.papers(func(p *ledger.UnsignedPapers) error {
 			got, err := p.GetPaper(ctx, topicID, paper.GetId())
 			if err != nil || !proto.Equal(got, paper) {
 				t.Errorf("GetPaper = (%v, %v), want %v", got, err, paper)
@@ -73,19 +65,20 @@ func TestLedger_UnsignedPapers(t *testing.T) {
 		want   store.Kind
 	}{
 		{"error - the same id twice is AlreadyExists", paper, store.AlreadyExists},
-		{"error - the same publication twice in a topic is AlreadyExists", &v1.Paper{Id: store.NewID(store.PaperID), TopicId: topicID, PublicationId: pubID}, store.AlreadyExists},
-		{"error - an id that is not a paper id is InvalidContent", &v1.Paper{Id: "p", TopicId: topicID, PublicationId: pubID}, store.InvalidContent},
-		{"error - a topic not held is InvalidContent", &v1.Paper{Id: store.NewID(store.PaperID), TopicId: store.NewID(store.TopicID), PublicationId: pubID}, store.InvalidContent},
-		{"error - a publication not held is InvalidContent", &v1.Paper{Id: store.NewID(store.PaperID), TopicId: topicID, PublicationId: store.NewID(store.PublicationID)}, store.InvalidContent},
-		{"error - no publication is InvalidContent", &v1.Paper{Id: store.NewID(store.PaperID), TopicId: topicID}, store.InvalidContent},
+		{"error - the same publication twice in a topic is AlreadyExists", &v1.Paper{Id: store.NewID(store.PaperID), TopicId: topicID, PublicationId: pubID, AuthorId: ada.user.GetId()}, store.AlreadyExists},
+		{"error - an id that is not a paper id is InvalidContent", &v1.Paper{Id: "p", TopicId: topicID, PublicationId: pubID, AuthorId: ada.user.GetId()}, store.InvalidContent},
+		{"error - a topic not held is InvalidContent", &v1.Paper{Id: store.NewID(store.PaperID), TopicId: store.NewID(store.TopicID), PublicationId: pubID, AuthorId: ada.user.GetId()}, store.InvalidContent},
+		{"error - a publication not held is InvalidContent", &v1.Paper{Id: store.NewID(store.PaperID), TopicId: topicID, PublicationId: store.NewID(store.PublicationID), AuthorId: ada.user.GetId()}, store.InvalidContent},
+		{"error - no author is InvalidContent", &v1.Paper{Id: store.NewID(store.PaperID), TopicId: topicID, PublicationId: pubID}, store.InvalidContent},
+		{"error - no publication is InvalidContent", &v1.Paper{Id: store.NewID(store.PaperID), TopicId: topicID, AuthorId: ada.user.GetId()}, store.InvalidContent},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assertKind(t, w.papers(func(p papers) error { return p.CreatePaper(ctx, tt.record) }), tt.want)
+			assertKind(t, w.papers(func(p *ledger.UnsignedPapers) error { return p.CreatePaper(ctx, tt.record) }), tt.want)
 		})
 	}
 	t.Run("error - an unknown paper and an unincluded publication are NotFound", func(t *testing.T) {
-		_ = w.papers(func(p papers) error {
+		_ = w.papers(func(p *ledger.UnsignedPapers) error {
 			_, err := p.GetPaper(ctx, topicID, store.NewID(store.PaperID))
 			assertKind(t, err, store.NotFound)
 			_, err = p.FindPaper(ctx, topicID, store.NewID(store.PublicationID))

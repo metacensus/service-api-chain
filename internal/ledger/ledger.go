@@ -991,28 +991,35 @@ func (l *ledger) CreatePaper(_ context.Context, callerID string, record *v1.Pape
 	if err := l.authorize(o, callerID, c, record.GetInterpretation(), record.GetUserSignature()); err != nil {
 		return err
 	}
-	if err := validID(o, store.PaperID, record.GetId()); err != nil {
+	return l.putPaper(o, record, record.GetId(), c.GetTopicId(), c.GetPublicationId())
+}
+
+// putPaper holds a paper, signed or not, to a valid id and a topic and
+// publication the registry holds, and its id and its publication to once per
+// topic.
+func (l *ledger) putPaper(o op, record proto.Message, id, topicID, publicationID string) error {
+	if err := validID(o, store.PaperID, id); err != nil {
 		return err
 	}
-	if c.GetTopicId() == "" || c.GetPublicationId() == "" {
+	if topicID == "" || publicationID == "" {
 		return o.kind(store.InvalidContent, nil)
 	}
-	hasTopic, err := l.registry.HasTopic(c.GetTopicId())
+	hasTopic, err := l.registry.HasTopic(topicID)
 	if err != nil {
 		return o.wrap(err)
 	}
-	hasPublication, err := l.registry.HasPublication(c.GetPublicationId())
+	hasPublication, err := l.registry.HasPublication(publicationID)
 	if err != nil {
 		return o.wrap(err)
 	}
 	if !hasTopic || !hasPublication {
 		return o.kind(store.InvalidContent, nil)
 	}
-	k, err := l.key(o, paperType, c.GetTopicId(), record.GetId())
+	k, err := l.key(o, paperType, topicID, id)
 	if err != nil {
 		return err
 	}
-	includes, err := l.key(o, includesType, c.GetTopicId(), c.GetPublicationId())
+	includes, err := l.key(o, includesType, topicID, publicationID)
 	if err != nil {
 		return err
 	}
@@ -1024,7 +1031,7 @@ func (l *ledger) CreatePaper(_ context.Context, callerID string, record *v1.Pape
 	if err := l.put(o, k, record); err != nil {
 		return err
 	}
-	return l.put(o, includes, heldBy{ID: record.GetId()})
+	return l.put(o, includes, heldBy{ID: id})
 }
 
 func (l *ledger) GetPaper(_ context.Context, topicID, paperID string) (*v1.PaperSigned, error) {
@@ -1048,53 +1055,21 @@ func (l *ledger) FindPaper(ctx context.Context, topicID, publicationID string) (
 }
 
 // UnsignedPapers is the ledger's unsigned papers, which take no caller. They
-// are held where the signed ones are, so a prop's subject check holds either;
-// its methods shadow the ledger's signed ones until store.Store drops them.
+// sit in place of the signed ones, under their keys, so a prop's subject check
+// holds either; a ledger holds one kind.
 type UnsignedPapers struct{ *ledger }
 
 func NewUnsignedPapers(kv KV, registry Registry, policy signing.Policy) *UnsignedPapers {
 	return &UnsignedPapers{New(kv, registry, policy)}
 }
 
-// CreatePaper holds the paper to its topic and publication, and its
-// publication to once per topic.
+// CreatePaper needs the author the service minted: nothing here can check it.
 func (u *UnsignedPapers) CreatePaper(_ context.Context, record *v1.Paper) error {
 	const o = op("CreatePaper")
-	l := u.ledger
-	if err := validID(o, store.PaperID, record.GetId()); err != nil {
-		return err
-	}
-	if record.GetTopicId() == "" || record.GetPublicationId() == "" {
+	if record.GetAuthorId() == "" {
 		return o.kind(store.InvalidContent, nil)
 	}
-	hasTopic, err := l.registry.HasTopic(record.GetTopicId())
-	if err != nil {
-		return o.wrap(err)
-	}
-	hasPublication, err := l.registry.HasPublication(record.GetPublicationId())
-	if err != nil {
-		return o.wrap(err)
-	}
-	if !hasTopic || !hasPublication {
-		return o.kind(store.InvalidContent, nil)
-	}
-	k, err := l.key(o, paperType, record.GetTopicId(), record.GetId())
-	if err != nil {
-		return err
-	}
-	includes, err := l.key(o, includesType, record.GetTopicId(), record.GetPublicationId())
-	if err != nil {
-		return err
-	}
-	for _, hk := range []string{k, includes} {
-		if err := l.free(o, hk); err != nil {
-			return err
-		}
-	}
-	if err := l.put(o, k, record); err != nil {
-		return err
-	}
-	return l.put(o, includes, heldBy{ID: record.GetId()})
+	return u.putPaper(o, record, record.GetId(), record.GetTopicId(), record.GetPublicationId())
 }
 
 func (u *UnsignedPapers) GetPaper(_ context.Context, topicID, paperID string) (*v1.Paper, error) {

@@ -325,7 +325,7 @@ func failure(op string, err error) error {
 
 // unsignedPapers is the chain store's unsigned papers, which take no caller.
 // Its methods shadow the signed ones on the chain store until store.Store
-// drops them; the papers sit on their topic's channel beside the signed ones.
+// drops them; the papers sit on their topic's channel.
 type unsignedPapers struct{ *chainStore }
 
 func (s unsignedPapers) CreatePaper(ctx context.Context, record *v1.Paper) error {
@@ -344,7 +344,7 @@ func (s unsignedPapers) FindPaper(ctx context.Context, topicID, publicationID st
 	return getRecord[*v1.Paper](ctx, s.chainStore, onTopic(topicID), wire.FindUnsignedPaper, topicID, publicationID)
 }
 
-// Held to the shape store.Unsigned takes at its next release.
+// Held to the paper methods library-api#410 adds to store.Unsigned.
 var _ interface {
 	CreatePaper(ctx context.Context, record *v1.Paper) error
 	GetPaper(ctx context.Context, topicID, paperID string) (*v1.Paper, error)
