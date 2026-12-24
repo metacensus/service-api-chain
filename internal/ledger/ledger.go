@@ -325,7 +325,17 @@ func (l *ledger) stands(o op, pub *ecdsa.PublicKey, content proto.Message, inter
 }
 
 func (l *ledger) EnrollUser(_ context.Context, record *v1.UserSigned, publicKey, passwordHash string) error {
-	const o = op("EnrollUser")
+	return l.enroll(op("EnrollUser"), record, publicKey, emailRecord{ID: record.GetId(), PasswordHash: passwordHash})
+}
+
+// CreateUser enrols a user as EnrollUser does, its email record holding the
+// user's id alone.
+func (l *ledger) CreateUser(_ context.Context, record *v1.UserSigned, publicKey string) error {
+	return l.enroll(op("CreateUser"), record, publicKey, heldBy{ID: record.GetId()})
+}
+
+// enroll writes the user, its email record and its sign-up key.
+func (l *ledger) enroll(o op, record *v1.UserSigned, publicKey string, email any) error {
 	if err := validID(o, store.UserID, record.GetId()); err != nil {
 		return err
 	}
@@ -357,7 +367,7 @@ func (l *ledger) EnrollUser(_ context.Context, record *v1.UserSigned, publicKey,
 	if err := l.put(o, userKey, record); err != nil {
 		return err
 	}
-	if err := l.put(o, emailKey, emailRecord{ID: record.GetId(), PasswordHash: passwordHash}); err != nil {
+	if err := l.put(o, emailKey, email); err != nil {
 		return err
 	}
 	return l.put(o, keyKey, keyRecord{Owner: record.GetId(), PublicKey: publicKey})

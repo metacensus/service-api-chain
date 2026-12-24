@@ -25,6 +25,7 @@ import (
 
 const (
 	EnrollUser   = "EnrollUser"
+	CreateUser   = "CreateUser"
 	EnrollKey    = "EnrollKey"
 	ListKeys     = "ListKeys"
 	Authenticate = "Authenticate"
@@ -121,6 +122,27 @@ func DecodeEnrollUser(args [][]byte) (record *v1.UserSigned, publicKey, password
 		return nil, "", "", store.Errf(store.InvalidContent, "wire", fmt.Errorf("record: %w", err))
 	}
 	return record, string(args[1]), string(args[2]), nil
+}
+
+// EncodeCreateUser carries a sign-up in CreateUser's argument order: the
+// record and the public key.
+func EncodeCreateUser(record *v1.UserSigned, publicKey string) ([][]byte, error) {
+	rec, err := Record(record)
+	if err != nil {
+		return nil, err
+	}
+	return [][]byte{rec, []byte(publicKey)}, nil
+}
+
+func DecodeCreateUser(args [][]byte) (record *v1.UserSigned, publicKey string, err error) {
+	if err := arity(args, 2); err != nil {
+		return nil, "", err
+	}
+	record = &v1.UserSigned{}
+	if err := proto.Unmarshal(args[0], record); err != nil {
+		return nil, "", store.Errf(store.InvalidContent, "wire", fmt.Errorf("record: %w", err))
+	}
+	return record, string(args[1]), nil
 }
 
 // EncodeEnrollKey carries an enrolment in EnrollKey's argument order: the

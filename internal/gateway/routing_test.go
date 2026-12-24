@@ -25,6 +25,8 @@ func TestRouting(t *testing.T) {
 	}{
 		{name: "EnrollUser on the users channel", channel: channels.Users, method: wire.EnrollUser,
 			call: func(s store.Store) error { return s.EnrollUser(t.Context(), user, "pub", "hash") }},
+		{name: "CreateUser on the users channel", channel: channels.Users, method: wire.CreateUser,
+			call: func(s store.Store) error { return s.(userCreator).CreateUser(t.Context(), user, "pub") }},
 		{name: "EnrollKey on the users channel", channel: channels.Users, method: wire.EnrollKey,
 			call: func(s store.Store) error { return s.EnrollKey(t.Context(), "u1", key, possession) }},
 		{name: "ListKeys on the users channel", channel: channels.Users, method: wire.ListKeys,

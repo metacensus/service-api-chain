@@ -56,6 +56,40 @@ func TestEnrollUser(t *testing.T) {
 	}
 }
 
+func TestCreateUser(t *testing.T) {
+	user := &v1.UserSigned{Id: "u1", Content: &v1.User{Email: "a@b.c"}}
+	good, err := EncodeCreateUser(user, "pk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name    string
+		args    [][]byte
+		wantErr bool
+	}{
+		{name: "success - round trip", args: good},
+		{name: "error - too few arguments", args: good[:1], wantErr: true},
+		{name: "error - record is not proto", args: [][]byte{{0xff}, good[1]}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec, pk, err := DecodeCreateUser(tt.args)
+			if tt.wantErr {
+				if got := store.KindOf(err); got != store.InvalidContent {
+					t.Fatalf("err = %v (Kind %q); want Kind %q", err, got, store.InvalidContent)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !proto.Equal(rec, user) || pk != "pk" {
+				t.Fatalf("got (%v, %q); want (%v, pk)", rec, pk, user)
+			}
+		})
+	}
+}
+
 func TestEnrollKey(t *testing.T) {
 	key := &v1.KeySigned{Id: "k1", Content: &v1.Key{UserId: "u1"}}
 	possession := &v1.Signature{KeyId: "kid"}

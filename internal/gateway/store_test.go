@@ -78,6 +78,12 @@ func assertKind(t *testing.T, err error, want store.Kind) {
 	}
 }
 
+// userCreator is the gateway's CreateUser, called on the store until
+// store.Store declares it.
+type userCreator interface {
+	CreateUser(ctx context.Context, record *v1.UserSigned, publicKey string) error
+}
+
 func TestStore_Writes(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -91,6 +97,14 @@ func TestStore_Writes(t *testing.T) {
 			call:   func(s store.Store) error { return s.EnrollUser(t.Context(), user, "pub", "hash") },
 			wantArgs: func(t *testing.T) [][]byte {
 				return [][]byte{mustRecord(t, user), []byte("pub"), []byte("hash")}
+			},
+		},
+		{
+			name:   "success - CreateUser",
+			method: wire.CreateUser,
+			call:   func(s store.Store) error { return s.(userCreator).CreateUser(t.Context(), user, "pub") },
+			wantArgs: func(t *testing.T) [][]byte {
+				return [][]byte{mustRecord(t, user), []byte("pub")}
 			},
 		},
 		{

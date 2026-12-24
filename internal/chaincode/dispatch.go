@@ -24,6 +24,12 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 			return nil, err
 		}
 		return nil, s.EnrollUser(ctx, record, publicKey, hash)
+	case wire.CreateUser:
+		record, publicKey, err := wire.DecodeCreateUser(args)
+		if err != nil {
+			return nil, err
+		}
+		return nil, s.CreateUser(ctx, record, publicKey)
 	case wire.EnrollKey:
 		callerID, record, possession, err := wire.DecodeEnrollKey(args)
 		if err != nil {
