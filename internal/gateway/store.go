@@ -48,6 +48,15 @@ func (s *chainStore) EnrollUser(ctx context.Context, record *v1.UserSigned, publ
 	return s.submit(ctx, on(channels.Users), wire.EnrollUser, args)
 }
 
+// CreateUser is not yet on store.Store, so nothing asserts the interface for it.
+func (s *chainStore) CreateUser(ctx context.Context, record *v1.UserSigned, publicKey string) error {
+	args, err := wire.EncodeCreateUser(record, publicKey)
+	if err != nil {
+		return failure(wire.CreateUser, err)
+	}
+	return s.submit(ctx, on(channels.Users), wire.CreateUser, args)
+}
+
 // EnrollKey binds the key on metacensus.users, where the keys live.
 func (s *chainStore) EnrollKey(ctx context.Context, callerID string, record *v1.KeySigned, possession *v1.Signature) error {
 	args, err := wire.EncodeEnrollKey(callerID, record, possession)

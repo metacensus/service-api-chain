@@ -72,6 +72,76 @@ func TestLedger_EnrollUser(t *testing.T) {
 	}
 }
 
+// userCreator is the ledger's CreateUser, called on the ledger until
+// store.Store declares it.
+type userCreator interface {
+	CreateUser(ctx context.Context, record *v1.UserSigned, publicKey string) error
+}
+
+func TestLedger_CreateUser(t *testing.T) {
+	ada := newPerson(t, "ada")
+	nulUserID := newPerson(t, "nul")
+	nulUserID.user.Id = unholdable
+	again := newPerson(t, "again")
+	again.user.Content.Email = ada.user.Content.Email
+	again.user.Interpretation, again.user.UserSignature = again.sign(t, again.user.Content)
+
+	tests := []struct {
+		name string
+		who  *person
+		want store.Kind
+		then func(t *testing.T, w *world)
+	}{
+		{name: "error - id the world state cannot hold", who: nulUserID, want: store.InvalidContent},
+		{name: "error - email already held", who: again, want: store.AlreadyExists, then: func(t *testing.T, w *world) {
+			w.enroll(ada)
+		}},
+		{
+			name: "success - the email record holds the user's id alone",
+			who:  ada,
+			then: func(t *testing.T, w *world) {
+				id := ada.user.GetId()
+				assertRaw(t, w.raw("user", id), string(canonical(t, ada.user)))
+				assertRaw(t, w.raw("email", "ada@example.test"), fmt.Sprintf(`{"id":%q}`, id))
+				assertRaw(t, w.raw("key", ada.KeyID), fmt.Sprintf(`{"owner":%q,"publicKey":%q}`, id, ada.PublicKey))
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			if tt.want == store.AlreadyExists {
+				tt.then(t, w)
+			}
+			err := w.invoke(func(s store.Store) error { return s.(userCreator).CreateUser(ctx, tt.who.user, tt.who.PublicKey) })
+			assertKind(t, err, tt.want)
+			if tt.want == "" && tt.then != nil {
+				tt.then(t, w)
+			}
+		})
+	}
+}
+
+// A created user authenticates and writes as an enrolled one does.
+func TestLedger_CreateUser_thenWrites(t *testing.T) {
+	ada := newPerson(t, "ada")
+	w := newWorld(t)
+	w.must(func(s store.Store) error { return s.(userCreator).CreateUser(ctx, ada.user, ada.PublicKey) })
+	w.must(func(s store.Store) error {
+		return s.CreateTopic(ctx, ada.user.GetId(), ada.topic(t, store.NewID(store.TopicID)))
+	})
+	w.must(func(s store.Store) error {
+		id, hash, err := s.(credentialer).Credential(ctx, "ada@example.test")
+		if err != nil {
+			return err
+		}
+		if id != ada.user.GetId() || hash != "" {
+			return fmt.Errorf("Credential = (%q, %q); want (%q, no hash)", id, hash, ada.user.GetId())
+		}
+		return nil
+	})
+}
+
 func TestLedger_Reads(t *testing.T) {
 	tests := []struct {
 		name string
