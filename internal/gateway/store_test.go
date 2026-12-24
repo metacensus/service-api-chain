@@ -379,7 +379,7 @@ func TestNetwork_Papers(t *testing.T) {
 	t.Run("success - a screening prop naming the paper is accepted", func(t *testing.T) {
 		content := &v1.Prop{TopicId: topic.GetId(), Type: v1.Prop_PaperScreen, Subject: &v1.PropSubject{PaperId: paper.GetId()}}
 		interp, sig := ada.Sign(t, storetest.Origin, content)
-		prop := &v1.PropSigned{Id: store.NewID(store.PropID), AuthorId: ada.id, Content: content, Interpretation: interp, UserSignature: sig}
+		prop := &v1.PropSigned{Id: store.NewID(store.PropID), Recorded: timestamppb.New(fabrictest.SignedAt), AuthorId: ada.id, Content: content, Interpretation: interp, UserSignature: sig}
 		if err := cs.CreateProp(ctx, ada.id, prop); err != nil {
 			t.Fatalf("CreateProp: %v", err)
 		}

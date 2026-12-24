@@ -23,6 +23,7 @@ import (
 	"github.com/metacensus/library-api/go/store"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // KV is the world state as one invocation sees it: the seam instead of the
@@ -297,12 +298,12 @@ func validID(o op, kind store.IDKind, id string) error {
 	return nil
 }
 
-func (l *ledger) authorize(o op, callerID string, content proto.Message, interp *v1.Interpretation, sig *v1.Signature) error {
-	return l.authorizeBy(l.registry, o, callerID, content, interp, sig)
+func (l *ledger) authorize(o op, callerID string, content proto.Message, interp *v1.Interpretation, sig *v1.Signature, recorded *timestamppb.Timestamp) error {
+	return l.authorizeBy(l.registry, o, callerID, content, interp, sig, recorded)
 }
 
 // authorizeBy is authorize resolving the signing key through keys.
-func (l *ledger) authorizeBy(keys Registry, o op, callerID string, content proto.Message, interp *v1.Interpretation, sig *v1.Signature) error {
+func (l *ledger) authorizeBy(keys Registry, o op, callerID string, content proto.Message, interp *v1.Interpretation, sig *v1.Signature, recorded *timestamppb.Timestamp) error {
 	owner, publicKey, found, err := keys.Key(sig.GetKeyId())
 	if err != nil {
 		return o.wrap(err)
@@ -314,10 +315,25 @@ func (l *ledger) authorizeBy(keys Registry, o op, callerID string, content proto
 	if err != nil {
 		return o.wrap(err)
 	}
-	return l.stands(o, pub, content, interp, sig)
+	return l.stands(o, pub, content, interp, sig, recorded)
 }
 
-func (l *ledger) stands(o op, pub *ecdsa.PublicKey, content proto.Message, interp *v1.Interpretation, sig *v1.Signature) error {
+// stands holds a user signature: it verifies, then lies within
+// store.SignatureWindow of its record's recorded.
+func (l *ledger) stands(o op, pub *ecdsa.PublicKey, content proto.Message, interp *v1.Interpretation, sig *v1.Signature, recorded *timestamppb.Timestamp) error {
+	if err := l.verifies(o, pub, content, interp, sig); err != nil {
+		return err
+	}
+	if err := store.Timely(sig, recorded); err != nil {
+		return o.wrap(err)
+	}
+	return nil
+}
+
+// verifies holds a signature to its key and content alone: a user signature
+// through stands, and EnrollKey's possession, which proves the key and not
+// when it was made.
+func (l *ledger) verifies(o op, pub *ecdsa.PublicKey, content proto.Message, interp *v1.Interpretation, sig *v1.Signature) error {
 	if err := signing.VerifyUser(pub, content, interp, sig, l.policy); err != nil {
 		return o.kind(store.SignatureInvalid, err)
 	}
@@ -344,7 +360,7 @@ func (l *ledger) enroll(o op, record *v1.UserSigned, publicKey string, email any
 	if err != nil {
 		return o.kind(store.InvalidContent, err)
 	}
-	if err := l.stands(o, pub, record.GetContent(), record.GetInterpretation(), sig); err != nil {
+	if err := l.stands(o, pub, record.GetContent(), record.GetInterpretation(), sig, record.GetRecorded()); err != nil {
 		return err
 	}
 	emailKey, err := l.key(o, emailType, record.GetContent().GetEmail())
@@ -381,7 +397,7 @@ func (l *ledger) enroll(o op, record *v1.UserSigned, publicKey string, email any
 func (l *ledger) EnrollKey(_ context.Context, callerID string, record *v1.KeySigned, possession *v1.Signature) error {
 	const o = op("EnrollKey")
 	c, interp := record.GetContent(), record.GetInterpretation()
-	if err := l.authorizeBy(Local(l.kv), o, callerID, c, interp, record.GetUserSignature()); err != nil {
+	if err := l.authorizeBy(Local(l.kv), o, callerID, c, interp, record.GetUserSignature(), record.GetRecorded()); err != nil {
 		return err
 	}
 	if err := validID(o, store.KeyID, record.GetId()); err != nil {
@@ -394,7 +410,7 @@ func (l *ledger) EnrollKey(_ context.Context, callerID string, record *v1.KeySig
 	if c.GetUserId() != callerID {
 		return o.kind(store.InvalidContent, nil)
 	}
-	if err := l.stands(o, pub, c, interp, possession); err != nil {
+	if err := l.verifies(o, pub, c, interp, possession); err != nil {
 		return err
 	}
 	keyKey, err := l.key(o, keyType, possession.GetKeyId())
@@ -495,7 +511,7 @@ func (l *ledger) ListUsers(_ context.Context) ([]*v1.UserSigned, error) {
 
 func (l *ledger) CreateTopic(_ context.Context, callerID string, record *v1.TopicSigned) error {
 	const o = op("CreateTopic")
-	if err := l.authorize(o, callerID, record.GetContent(), record.GetInterpretation(), record.GetUserSignature()); err != nil {
+	if err := l.authorize(o, callerID, record.GetContent(), record.GetInterpretation(), record.GetUserSignature(), record.GetRecorded()); err != nil {
 		return err
 	}
 	if err := validID(o, store.TopicID, record.GetId()); err != nil {
@@ -525,7 +541,7 @@ func (l *ledger) ListTopics(_ context.Context) ([]*v1.TopicSigned, error) {
 
 func (l *ledger) CreateProp(_ context.Context, callerID string, record *v1.PropSigned) error {
 	const o = op("CreateProp")
-	if err := l.authorize(o, callerID, record.GetContent(), record.GetInterpretation(), record.GetUserSignature()); err != nil {
+	if err := l.authorize(o, callerID, record.GetContent(), record.GetInterpretation(), record.GetUserSignature(), record.GetRecorded()); err != nil {
 		return err
 	}
 	if err := validID(o, store.PropID, record.GetId()); err != nil {
@@ -642,7 +658,7 @@ func (l *ledger) ListProps(_ context.Context, topicID string) ([]*v1.PropSigned,
 // is its draft's: the layer above checks both.
 func (l *ledger) CreateProtocolRegistration(_ context.Context, callerID string, record *v1.ProtocolRegistrationSigned) error {
 	const o = op("CreateProtocolRegistration")
-	if err := l.authorize(o, callerID, record.GetContent(), record.GetInterpretation(), record.GetUserSignature()); err != nil {
+	if err := l.authorize(o, callerID, record.GetContent(), record.GetInterpretation(), record.GetUserSignature(), record.GetRecorded()); err != nil {
 		return err
 	}
 	if err := validID(o, store.ProtocolRegistrationID, record.GetId()); err != nil {
@@ -714,7 +730,7 @@ func (l *ledger) ListProtocolRegistrations(_ context.Context, topicID, protocolI
 func (l *ledger) SetVote(_ context.Context, callerID string, record *v1.VoteSigned) error {
 	const o = op("SetVote")
 	c := record.GetContent()
-	if err := l.authorize(o, callerID, c, record.GetInterpretation(), record.GetUserSignature()); err != nil {
+	if err := l.authorize(o, callerID, c, record.GetInterpretation(), record.GetUserSignature(), record.GetRecorded()); err != nil {
 		return err
 	}
 	if c.GetUserId() == "" || c.GetUserId() != callerID {
