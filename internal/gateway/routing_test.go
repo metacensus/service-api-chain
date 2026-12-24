@@ -24,7 +24,7 @@ func TestRouting(t *testing.T) {
 		method  string
 	}{
 		{name: "EnrollUser on the users channel", channel: channels.Users, method: wire.EnrollUser,
-			call: func(s store.Store) error { return s.EnrollUser(t.Context(), user, "pub", "hash") }},
+			call: func(s store.Store) error { return s.(*chainStore).EnrollUser(t.Context(), user, "pub", "hash") }},
 		{name: "CreateUser on the users channel", channel: channels.Users, method: wire.CreateUser,
 			call: func(s store.Store) error { return s.(userCreator).CreateUser(t.Context(), user, "pub") }},
 		{name: "EnrollKey on the users channel", channel: channels.Users, method: wire.EnrollKey,
@@ -270,7 +270,7 @@ func TestRouting_MissingChannel(t *testing.T) {
 		{name: "GetTopic on the topics channel stays Unavailable", refusal: "evaluate", want: store.Unavailable,
 			call: func(s store.Store) error { _, err := s.GetTopic(t.Context(), topicID); return err }},
 		{name: "EnrollUser on the users channel stays unclassified", refusal: "submit", want: "",
-			call: func(s store.Store) error { return s.EnrollUser(t.Context(), user, "pub", "hash") }},
+			call: func(s store.Store) error { return s.(*chainStore).EnrollUser(t.Context(), user, "pub", "hash") }},
 	}
 	for _, tt := range tests {
 		t.Run("error - "+tt.name, func(t *testing.T) {

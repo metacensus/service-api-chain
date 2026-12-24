@@ -63,13 +63,21 @@ func TestLedger_EnrollUser(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
-			err := w.invoke(func(s store.Store) error { return s.EnrollUser(ctx, tt.who.user, tt.who.PublicKey, tt.who.hash) })
+			err := w.invoke(func(s store.Store) error {
+				return s.(userEnroller).EnrollUser(ctx, tt.who.user, tt.who.PublicKey, tt.who.hash)
+			})
 			assertKind(t, err, tt.want)
 			if tt.then != nil {
 				tt.then(t, w)
 			}
 		})
 	}
+}
+
+// userEnroller is the ledger's EnrollUser, called on the ledger until it
+// leaves store.Store.
+type userEnroller interface {
+	EnrollUser(ctx context.Context, record *v1.UserSigned, publicKey, passwordHash string) error
 }
 
 // userCreator is the ledger's CreateUser, called on the ledger until
@@ -362,7 +370,7 @@ func TestLedger_BackendFailures(t *testing.T) {
 	}{
 		{name: "error - GetUser over a failing KV", kv: failing, call: func(s store.Store) error { _, err := s.GetUser(ctx, "ada"); return err }},
 		{name: "error - ListUsers over a failing KV", kv: failing, call: func(s store.Store) error { _, err := s.ListUsers(ctx); return err }},
-		{name: "error - EnrollUser over a failing KV", kv: failing, call: func(s store.Store) error { return s.EnrollUser(ctx, ada.user, ada.PublicKey, ada.hash) }},
+		{name: "error - CreateUser over a failing KV", kv: failing, call: func(s store.Store) error { return s.(userCreator).CreateUser(ctx, ada.user, ada.PublicKey) }},
 		{name: "error - GetUser over a stored record that is not the contract's JSON", kv: corrupt("user", "ada"), call: func(s store.Store) error { _, err := s.GetUser(ctx, "ada"); return err }},
 		{name: "error - Credential over a stored email record that is not JSON", kv: corrupt("email", "ada@example.test"), call: func(s store.Store) error {
 			_, _, err := s.(credentialer).Credential(ctx, "ada@example.test")

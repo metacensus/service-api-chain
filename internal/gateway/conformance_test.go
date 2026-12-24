@@ -169,7 +169,7 @@ func TestNetwork_Authenticate(t *testing.T) {
 	s := newStore(n.contract, n.create)
 	ada, eve := fabrictest.NewPerson(t), fabrictest.NewPerson(t)
 	id := store.NewID(store.UserID)
-	if err := s.EnrollUser(t.Context(), ada.User(t, storetest.Origin, id, "ada@example.invalid"), ada.PublicKey, "hash"); err != nil {
+	if err := s.(userCreator).CreateUser(t.Context(), ada.User(t, storetest.Origin, id, "ada@example.invalid"), ada.PublicKey); err != nil {
 		t.Fatal(err)
 	}
 	challenge := []byte("login challenge")

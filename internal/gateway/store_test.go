@@ -94,7 +94,7 @@ func TestStore_Writes(t *testing.T) {
 		{
 			name:   "success - EnrollUser",
 			method: wire.EnrollUser,
-			call:   func(s store.Store) error { return s.EnrollUser(t.Context(), user, "pub", "hash") },
+			call:   func(s store.Store) error { return s.(*chainStore).EnrollUser(t.Context(), user, "pub", "hash") },
 			wantArgs: func(t *testing.T) [][]byte {
 				return [][]byte{mustRecord(t, user), []byte("pub"), []byte("hash")}
 			},

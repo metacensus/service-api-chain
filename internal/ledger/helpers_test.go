@@ -111,7 +111,9 @@ func (w *world) must(f func(store.Store) error) {
 
 func (w *world) enroll(p *person) {
 	w.t.Helper()
-	w.must(func(s store.Store) error { return s.EnrollUser(context.Background(), p.user, p.PublicKey, p.hash) })
+	w.must(func(s store.Store) error {
+		return s.(userCreator).CreateUser(context.Background(), p.user, p.PublicKey)
+	})
 }
 
 func (w *world) topic(p *person, id string) *v1.TopicSigned {
