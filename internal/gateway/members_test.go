@@ -30,14 +30,14 @@ func (m member) prop(t *testing.T, topicID string) *v1.PropSigned {
 	t.Helper()
 	content := &v1.Prop{TopicId: topicID, Type: v1.Prop_Statement, Description: "a prop"}
 	interp, sig := m.Sign(t, storetest.Origin, content)
-	return &v1.PropSigned{Id: store.NewID(store.PropID), AuthorId: m.id, Content: content, Interpretation: interp, UserSignature: sig}
+	return &v1.PropSigned{Id: store.NewID(store.PropID), Recorded: timestamppb.New(fabrictest.SignedAt), AuthorId: m.id, Content: content, Interpretation: interp, UserSignature: sig}
 }
 
 func (m member) vote(t *testing.T, topicID, propID string) *v1.VoteSigned {
 	t.Helper()
 	content := &v1.Vote{TopicId: topicID, PropId: propID, UserId: m.id, Position: v1.Vote_For}
 	interp, sig := m.Sign(t, storetest.Origin, content)
-	return &v1.VoteSigned{Content: content, Interpretation: interp, UserSignature: sig}
+	return &v1.VoteSigned{Recorded: timestamppb.New(fabrictest.SignedAt), Content: content, Interpretation: interp, UserSignature: sig}
 }
 
 // TestNetwork_TopicReads runs the reads that cross channels through the
@@ -137,7 +137,7 @@ func (m member) registration(t *testing.T, topicID, protocolID, draft string) *v
 	t.Helper()
 	content := &v1.ProtocolRegistration{TopicId: topicID, ProtocolId: protocolID, ProtocolSha256: "sha256:" + strings.Repeat(draft, 32)}
 	interp, sig := m.Sign(t, storetest.Origin, content)
-	return &v1.ProtocolRegistrationSigned{Id: store.NewID(store.ProtocolRegistrationID), AuthorId: m.id, Content: content, Interpretation: interp, UserSignature: sig}
+	return &v1.ProtocolRegistrationSigned{Id: store.NewID(store.ProtocolRegistrationID), Recorded: timestamppb.New(fabrictest.SignedAt), AuthorId: m.id, Content: content, Interpretation: interp, UserSignature: sig}
 }
 
 // TestNetwork_ProtocolRegistrations runs a registration through the gateway's

@@ -171,7 +171,7 @@ func TestImages_Serve(t *testing.T) {
 		email := fabrictest.Unique("ada") + "@" + storetest.RPID
 
 		user := &v1.User{Name: "Ada", Email: email, Country: "GB"}
-		interp, sig := me.Sign(t, appOrigin, user)
+		interp, sig := me.SignAt(t, appOrigin, user, time.Now())
 		var signedUp v1.Session
 		api.call(http.MethodPost, "/signup", "", &v1.SignUpRequest{
 			Content: user, Interpretation: interp, PublicKey: me.PublicKey, UserSignature: sig,
@@ -201,7 +201,7 @@ func TestImages_Serve(t *testing.T) {
 		}
 
 		topic := &v1.Topic{Name: "Elections", Description: "voting reform"}
-		interp, sig = me.Sign(t, appOrigin, topic)
+		interp, sig = me.SignAt(t, appOrigin, topic, time.Now())
 		var topicRec v1.TopicSigned
 		api.call(http.MethodPost, "/topic", token, &v1.TopicCreateRequest{
 			Content: topic, Interpretation: interp, UserSignature: sig,
@@ -216,7 +216,7 @@ func TestImages_Serve(t *testing.T) {
 		}
 
 		prop := &v1.Prop{TopicId: topicID, Type: v1.Prop_Statement, Description: "ranked choice"}
-		interp, sig = me.Sign(t, appOrigin, prop)
+		interp, sig = me.SignAt(t, appOrigin, prop, time.Now())
 		var propRec v1.PropSigned
 		api.call(http.MethodPost, "/topic/"+topicID+"/prop", token, &v1.PropCreateRequest{
 			TopicId: topicID, Content: prop, Interpretation: interp, UserSignature: sig,
@@ -225,7 +225,7 @@ func TestImages_Serve(t *testing.T) {
 
 		votePath := "/topic/" + topicID + "/prop/" + propID + "/vote"
 		vote := &v1.Vote{TopicId: topicID, PropId: propID, UserId: self.GetId(), Position: v1.Vote_For}
-		interp, sig = me.Sign(t, appOrigin, vote)
+		interp, sig = me.SignAt(t, appOrigin, vote, time.Now())
 		api.call(http.MethodPost, votePath, token, &v1.VoteSetRequest{
 			TopicId: topicID, PropId: propID, Content: vote, Interpretation: interp, UserSignature: sig,
 		}, &v1.VoteSigned{})

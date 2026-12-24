@@ -220,7 +220,7 @@ func TestStore_TopicReads(t *testing.T) {
 
 	topicContent := &v1.Topic{Name: "Elections", Description: "voting reform"}
 	interp, sig := ada.Sign(t, storetest.Origin, topicContent)
-	topic := &v1.TopicSigned{Id: store.NewID(store.TopicID), Recorded: timestamppb.Now(), AuthorId: adaID, Content: topicContent, Interpretation: interp, UserSignature: sig}
+	topic := &v1.TopicSigned{Id: store.NewID(store.TopicID), Recorded: timestamppb.New(fabrictest.SignedAt), AuthorId: adaID, Content: topicContent, Interpretation: interp, UserSignature: sig}
 	if err := perTopic.CreateTopic(ctx, adaID, topic); err != nil {
 		t.Fatalf("CreateTopic: %v", err)
 	}
@@ -228,13 +228,13 @@ func TestStore_TopicReads(t *testing.T) {
 	vote := func(i int) error {
 		propContent := &v1.Prop{TopicId: topic.GetId(), Type: v1.Prop_Statement, Description: fmt.Sprintf("prop %d", i)}
 		interp, sig := ada.Sign(t, storetest.Origin, propContent)
-		prop := &v1.PropSigned{Id: store.NewID(store.PropID), AuthorId: adaID, Content: propContent, Interpretation: interp, UserSignature: sig}
+		prop := &v1.PropSigned{Id: store.NewID(store.PropID), Recorded: timestamppb.New(fabrictest.SignedAt), AuthorId: adaID, Content: propContent, Interpretation: interp, UserSignature: sig}
 		if err := perTopic.CreateProp(ctx, adaID, prop); err != nil {
 			return err
 		}
 		voteContent := &v1.Vote{TopicId: topic.GetId(), PropId: prop.GetId(), UserId: adaID, Position: v1.Vote_For}
 		interp, sig = ada.Sign(t, storetest.Origin, voteContent)
-		return perTopic.SetVote(ctx, adaID, &v1.VoteSigned{Content: voteContent, Interpretation: interp, UserSignature: sig})
+		return perTopic.SetVote(ctx, adaID, &v1.VoteSigned{Recorded: timestamppb.New(fabrictest.SignedAt), Content: voteContent, Interpretation: interp, UserSignature: sig})
 	}
 	addVotes := func(from, to int) {
 		var wg sync.WaitGroup
@@ -308,7 +308,7 @@ func TestStore_TopicReads(t *testing.T) {
 	t.Run("admission props are held to the users and topics channels", func(t *testing.T) {
 		propOf := func(content *v1.Prop) *v1.PropSigned {
 			interp, sig := ada.Sign(t, storetest.Origin, content)
-			return &v1.PropSigned{Id: store.NewID(store.PropID), AuthorId: adaID, Content: content, Interpretation: interp, UserSignature: sig}
+			return &v1.PropSigned{Id: store.NewID(store.PropID), Recorded: timestamppb.New(fabrictest.SignedAt), AuthorId: adaID, Content: content, Interpretation: interp, UserSignature: sig}
 		}
 		for _, tt := range []struct {
 			name    string
@@ -356,7 +356,7 @@ func TestStore_AuthenticateEnrolledKey(t *testing.T) {
 	content := &v1.Key{PublicKey: phone.PublicKey, CredentialId: "credential-of-" + phone.KeyID, UserId: user.GetId()}
 	interp, sig := ada.Sign(t, storetest.Origin, content)
 	_, possession := phone.Sign(t, storetest.Origin, content)
-	record := &v1.KeySigned{Id: store.NewID(store.KeyID), Recorded: timestamppb.Now(), Content: content, Interpretation: interp, UserSignature: sig}
+	record := &v1.KeySigned{Id: store.NewID(store.KeyID), Recorded: timestamppb.New(fabrictest.SignedAt), Content: content, Interpretation: interp, UserSignature: sig}
 	if err := perTopic.EnrollKey(ctx, user.GetId(), record, possession); err != nil {
 		t.Fatalf("EnrollKey: %v", err)
 	}

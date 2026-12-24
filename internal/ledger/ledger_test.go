@@ -12,11 +12,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
 	"github.com/metacensus/library-api/go/signing"
 	"github.com/metacensus/library-api/go/store"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/metacensus/service-api-chain/internal/ledger"
 	"github.com/metacensus/service-api-chain/internal/ledger/memkv"
@@ -604,6 +606,20 @@ func TestLedger_CreateProtocolRegistration(t *testing.T) {
 			},
 			want: store.SignatureInvalid,
 		},
+		{
+			name: "error - a tampered signature outside the window is SignatureInvalid",
+			call: func(_ *world, s registrar) error {
+				rec := signedFrom(ada.registration(t, topicID, protocolID, regID), -time.Hour)
+				rec.Content.ProtocolSha256 = "sha256:" + strings.Repeat("cd", 32)
+				return s.CreateProtocolRegistration(ctx, ada.user.GetId(), rec)
+			},
+			want: store.SignatureInvalid,
+		},
+		{name: "success - signed the window before recorded", call: asAda(signedFrom(ada.registration(t, topicID, protocolID, regID), -store.SignatureWindow))},
+		{name: "success - signed the window after recorded", call: asAda(signedFrom(ada.registration(t, topicID, protocolID, regID), store.SignatureWindow))},
+		{name: "error - signed a millisecond more than the window before recorded", call: asAda(signedFrom(ada.registration(t, topicID, protocolID, regID), -store.SignatureWindow-time.Millisecond)), want: store.SignatureStale},
+		{name: "error - signed a millisecond more than the window after recorded", call: asAda(signedFrom(ada.registration(t, topicID, protocolID, regID), store.SignatureWindow+time.Millisecond)), want: store.SignatureStale},
+		{name: "error - a stale signature over an unset digest is SignatureStale", call: asAda(signedFrom(withDigest(t, ada, topicID, protocolID, regID, ""), time.Hour)), want: store.SignatureStale},
 		{name: "error - id that is not a registration id", call: asAda(ada.registration(t, topicID, protocolID, store.NewID(store.PropID))), want: store.InvalidContent},
 		{name: "error - id the world state cannot hold", call: asAda(ada.registration(t, topicID, protocolID, unholdable)), want: store.InvalidContent},
 		{name: "error - topic id that is not a topic id", call: asAda(ada.registration(t, "t", protocolID, regID)), want: store.InvalidContent},
@@ -714,6 +730,13 @@ func withDigest(t *testing.T, p *person, topicID, protocolID, id, digest string)
 	content := &v1.ProtocolRegistration{TopicId: topicID, ProtocolId: protocolID, ProtocolSha256: digest}
 	interp, sig := p.sign(t, content)
 	return &v1.ProtocolRegistrationSigned{Id: id, Recorded: at, AuthorId: p.user.GetId(), Content: content, Interpretation: interp, UserSignature: sig}
+}
+
+// signedFrom moves rec's recorded so its signature lies d from it: before it
+// when d is negative. recorded is not in the challenge, so the signature stands.
+func signedFrom(rec *v1.ProtocolRegistrationSigned, d time.Duration) *v1.ProtocolRegistrationSigned {
+	rec.Recorded = timestamppb.New(rec.GetUserSignature().GetTime().AsTime().Add(-d))
+	return rec
 }
 
 // replay is rec's content and signature under id.

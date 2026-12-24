@@ -17,6 +17,10 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+// SignedAt is when a Person signs, and what a record a test drafts carries as
+// recorded, so every signature lies inside store.SignatureWindow.
+var SignedAt = time.Unix(1_700_000_000, 0).UTC()
+
 // Person is a software passkey: a key that signs what a participant's
 // authenticator would.
 type Person struct {
@@ -45,8 +49,15 @@ func NewPerson(t *testing.T) Person {
 
 func (p Person) Sign(t *testing.T, origin string, content proto.Message) (*v1.Interpretation, *v1.Signature) {
 	t.Helper()
+	return p.SignAt(t, origin, content, SignedAt)
+}
+
+// SignAt is Sign at a time the test chooses: a record the service mints
+// carries its own clock's recorded.
+func (p Person) SignAt(t *testing.T, origin string, content proto.Message, when time.Time) (*v1.Interpretation, *v1.Signature) {
+	t.Helper()
 	interp := signing.Interpretation(content)
-	at := timestamppb.New(time.Unix(1_700_000_000, 0).UTC())
+	at := timestamppb.New(when)
 	challenge, err := signing.UserChallenge(content, interp, p.KeyID, at)
 	if err != nil {
 		t.Fatalf("compute the challenge: %v", err)
@@ -76,7 +87,7 @@ func (p Person) User(t *testing.T, origin, id, email string) *v1.UserSigned {
 	interp, sig := p.Sign(t, origin, content)
 	return &v1.UserSigned{
 		Id:             id,
-		Recorded:       timestamppb.Now(),
+		Recorded:       timestamppb.New(SignedAt),
 		Content:        content,
 		Interpretation: interp,
 		UserSignature:  sig,
