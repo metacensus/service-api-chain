@@ -50,13 +50,14 @@ func TestLedger_EnrollUser(t *testing.T) {
 		{name: "error - id of another kind", who: topicKindID, want: store.InvalidContent},
 		{name: "error - id that is not a UUIDv7", who: notV7, want: store.InvalidContent},
 		{
-			name: "success - stores the user as canonical JSON, the email and the key as JSON",
+			name: "success - stores the user as canonical JSON, the email, the key and the challenge as JSON",
 			who:  ada,
 			then: func(t *testing.T, w *world) {
 				id := ada.user.GetId()
 				assertRaw(t, w.raw("user", id), string(canonical(t, ada.user)))
 				assertRaw(t, w.raw("email", "ada@example.test"), fmt.Sprintf(`{"id":%q,"passwordHash":%q}`, id, ada.hash))
 				assertRaw(t, w.raw("key", ada.KeyID), fmt.Sprintf(`{"owner":%q,"publicKey":%q}`, id, ada.PublicKey))
+				assertRaw(t, w.raw("challenge", challengeOf(t, ada.user.GetContent(), ada.user)), fmt.Sprintf(`{"id":%q}`, id))
 			},
 		},
 	}
@@ -193,9 +194,12 @@ func TestLedger_Writes(t *testing.T) {
 			want: store.InvalidContent,
 		},
 		{
-			name: "success - CreateTopic stores canonical JSON",
+			name: "success - CreateTopic stores canonical JSON, and its challenge held by it",
 			call: func(w *world, s store.Store) error { return s.CreateTopic(ctx, caller, topic) },
-			then: func(t *testing.T, w *world) { assertRaw(t, w.raw("topic", topicID), string(canonical(t, topic))) },
+			then: func(t *testing.T, w *world) {
+				assertRaw(t, w.raw("topic", topicID), string(canonical(t, topic)))
+				assertRaw(t, w.raw("challenge", challengeOf(t, topic.GetContent(), topic)), fmt.Sprintf(`{"id":%q}`, topicID))
+			},
 		},
 		{
 			name: "success - CreateProp is stored under (topic, prop)",
@@ -456,12 +460,12 @@ func TestLedger_CreateProtocolRegistration(t *testing.T) {
 		then func(t *testing.T, w *world)
 	}{
 		{
-			name: "success - stored as canonical JSON under (topic, protocol, id), and its id held by its protocol",
+			name: "success - stored as canonical JSON under (topic, protocol, id), its id held by its protocol, and its challenge by it",
 			call: asAda(reg),
 			then: func(t *testing.T, w *world) {
 				assertRaw(t, w.raw("registration", topicID, protocolID, regID), string(canonical(t, reg)))
 				assertRaw(t, w.raw("registrationof", regID), fmt.Sprintf(`{"id":%q}`, protocolID))
-				assertRaw(t, w.raw("registrationsig", topicID, challengeOf(t, reg)), fmt.Sprintf(`{"id":%q}`, regID))
+				assertRaw(t, w.raw("challenge", challengeOf(t, reg.GetContent(), reg)), fmt.Sprintf(`{"id":%q}`, regID))
 			},
 		},
 		{
@@ -645,11 +649,14 @@ func replay(rec *v1.ProtocolRegistrationSigned, id string) *v1.ProtocolRegistrat
 	return again
 }
 
-// challengeOf is the hex of what rec's signature covers.
-func challengeOf(t *testing.T, rec *v1.ProtocolRegistrationSigned) string {
+// challengeOf is the hex of what rec's signature over content covers.
+func challengeOf(t *testing.T, content proto.Message, rec interface {
+	GetInterpretation() *v1.Interpretation
+	GetUserSignature() *v1.Signature
+}) string {
 	t.Helper()
 	sig := rec.GetUserSignature()
-	c, err := signing.UserChallenge(rec.GetContent(), rec.GetInterpretation(), sig.GetKeyId(), sig.GetTime())
+	c, err := signing.UserChallenge(content, rec.GetInterpretation(), sig.GetKeyId(), sig.GetTime())
 	if err != nil {
 		t.Fatal(err)
 	}

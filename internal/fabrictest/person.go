@@ -7,6 +7,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -43,10 +44,14 @@ func NewPerson(t *testing.T) Person {
 	return Person{key: key, KeyID: keyID, PublicKey: publicKey}
 }
 
+// signatures counts what Sign has made: each is a second past the last, so no
+// two share a challenge, which the ledger accepts once.
+var signatures atomic.Int64
+
 func (p Person) Sign(t *testing.T, origin string, content proto.Message) (*v1.Interpretation, *v1.Signature) {
 	t.Helper()
 	interp := signing.Interpretation(content)
-	at := timestamppb.New(time.Unix(1_700_000_000, 0).UTC())
+	at := timestamppb.New(time.Unix(1_700_000_000+signatures.Add(1), 0).UTC())
 	challenge, err := signing.UserChallenge(content, interp, p.KeyID, at)
 	if err != nil {
 		t.Fatalf("compute the challenge: %v", err)

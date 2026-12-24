@@ -47,8 +47,11 @@ const (
 	voteType  = "vote"
 
 	registrationType = "registration"
-	registrationOf   = "registrationof"  // (registration) → heldBy its protocol, across every topic
-	registrationSig  = "registrationsig" // (topic, challenge) → heldBy the registration
+	registrationOf   = "registrationof" // (registration) → heldBy its protocol, across every topic
+
+	// challengeType holds each accepted user-signature challenge, hex, as a
+	// heldBy of the record that carried it.
+	challengeType = "challenge"
 
 	// enrolledType holds a KeySigned under its owner and id; enrolledByType
 	// holds its owner under its id, so an id collides across owners too.
@@ -324,6 +327,21 @@ func (l *ledger) stands(o op, pub *ecdsa.PublicKey, content proto.Message, inter
 	return nil
 }
 
+// accepted is the key sig's challenge over content is held under once a write
+// carrying it is accepted, so a replay is AlreadyExists however its id or
+// assertion bytes differ. Fabric commits a write to one channel, so each
+// channel holds its own. Together they are store-wide: the challenge covers
+// the content type, which VerifyUser holds to the content and one channel kind
+// holds, and a topic's records name their topic in content, which routes them
+// to its channel.
+func (l *ledger) accepted(o op, content proto.Message, interp *v1.Interpretation, sig *v1.Signature) (string, error) {
+	challenge, err := signing.UserChallenge(content, interp, sig.GetKeyId(), sig.GetTime())
+	if err != nil {
+		return "", o.wrap(err)
+	}
+	return l.key(o, challengeType, hex.EncodeToString(challenge))
+}
+
 func (l *ledger) EnrollUser(_ context.Context, record *v1.UserSigned, publicKey, passwordHash string) error {
 	const o = op("EnrollUser")
 	if err := validID(o, store.UserID, record.GetId()); err != nil {
@@ -349,7 +367,11 @@ func (l *ledger) EnrollUser(_ context.Context, record *v1.UserSigned, publicKey,
 	if err != nil {
 		return err
 	}
-	for _, k := range []string{emailKey, userKey, keyKey} {
+	signed, err := l.accepted(o, record.GetContent(), record.GetInterpretation(), sig)
+	if err != nil {
+		return err
+	}
+	for _, k := range []string{emailKey, userKey, keyKey, signed} {
 		if err := l.free(o, k); err != nil {
 			return err
 		}
@@ -358,6 +380,9 @@ func (l *ledger) EnrollUser(_ context.Context, record *v1.UserSigned, publicKey,
 		return err
 	}
 	if err := l.put(o, emailKey, emailRecord{ID: record.GetId(), PasswordHash: passwordHash}); err != nil {
+		return err
+	}
+	if err := l.put(o, signed, heldBy{ID: record.GetId()}); err != nil {
 		return err
 	}
 	return l.put(o, keyKey, keyRecord{Owner: record.GetId(), PublicKey: publicKey})
@@ -399,7 +424,11 @@ func (l *ledger) EnrollKey(_ context.Context, callerID string, record *v1.KeySig
 	if err != nil {
 		return err
 	}
-	for _, k := range []string{keyKey, byKey} {
+	signed, err := l.accepted(o, c, interp, record.GetUserSignature())
+	if err != nil {
+		return err
+	}
+	for _, k := range []string{keyKey, byKey, signed} {
 		if err := l.free(o, k); err != nil {
 			return err
 		}
@@ -408,6 +437,9 @@ func (l *ledger) EnrollKey(_ context.Context, callerID string, record *v1.KeySig
 		return err
 	}
 	if err := l.put(o, byKey, heldBy{ID: callerID}); err != nil {
+		return err
+	}
+	if err := l.put(o, signed, heldBy{ID: record.GetId()}); err != nil {
 		return err
 	}
 	return l.put(o, keyKey, keyRecord{Owner: callerID, PublicKey: c.GetPublicKey()})
@@ -499,10 +531,7 @@ func (l *ledger) CreateTopic(_ context.Context, callerID string, record *v1.Topi
 	if err != nil {
 		return err
 	}
-	if err := l.free(o, k); err != nil {
-		return err
-	}
-	return l.put(o, k, record)
+	return l.putSigned(o, k, record, record.GetId(), record.GetContent(), record.GetInterpretation(), record.GetUserSignature())
 }
 
 func (l *ledger) GetTopic(_ context.Context, id string) (*v1.TopicSigned, error) {
@@ -544,10 +573,25 @@ func (l *ledger) CreateProp(_ context.Context, callerID string, record *v1.PropS
 	if err != nil {
 		return err
 	}
-	if err := l.free(o, k); err != nil {
+	return l.putSigned(o, k, record, record.GetId(), record.GetContent(), record.GetInterpretation(), record.GetUserSignature())
+}
+
+// putSigned stores record under k, which must be free, and holds its
+// signature's challenge to id.
+func (l *ledger) putSigned(o op, k string, record proto.Message, id string, content proto.Message, interp *v1.Interpretation, sig *v1.Signature) error {
+	signed, err := l.accepted(o, content, interp, sig)
+	if err != nil {
 		return err
 	}
-	return l.put(o, k, record)
+	for _, hk := range []string{k, signed} {
+		if err := l.free(o, hk); err != nil {
+			return err
+		}
+	}
+	if err := l.put(o, k, record); err != nil {
+		return err
+	}
+	return l.put(o, signed, heldBy{ID: id})
 }
 
 // admission holds a prop's target to its type: a UserAdmit names an enrolled
@@ -626,10 +670,11 @@ func (l *ledger) ListProps(_ context.Context, topicID string) ([]*v1.PropSigned,
 }
 
 // CreateProtocolRegistration holds the registration to its topic and its
-// author, and keeps it under (topic, protocol, id), its id once across every
-// topic, and its signed statement once per topic. Drafts are not on the
-// ledger, so nothing here checks that the protocol exists or that the digest
-// is its draft's: the layer above checks both.
+// author, and keeps it under (topic, protocol, id) and its id once across every
+// topic. The list's order is its ids', which no signature covers, so a replay
+// under a fresh id would make an older draft stand again: accepted refuses it.
+// Drafts are not on the ledger, so nothing here checks that the protocol
+// exists or that the digest is its draft's: the layer above checks both.
 func (l *ledger) CreateProtocolRegistration(_ context.Context, callerID string, record *v1.ProtocolRegistrationSigned) error {
 	const o = op("CreateProtocolRegistration")
 	if err := l.authorize(o, callerID, record.GetContent(), record.GetInterpretation(), record.GetUserSignature()); err != nil {
@@ -667,16 +712,7 @@ func (l *ledger) CreateProtocolRegistration(_ context.Context, callerID string, 
 	if err != nil {
 		return err
 	}
-	// One registration per signature: the list's order is its ids', which no
-	// signature covers, so a replay under a fresh id would make an older draft
-	// stand again. The challenge is what the signature covers, so no
-	// re-encoding or re-assertion of the same signed statement gets past it.
-	sig := record.GetUserSignature()
-	challenge, err := signing.UserChallenge(c, record.GetInterpretation(), sig.GetKeyId(), sig.GetTime())
-	if err != nil {
-		return o.wrap(err)
-	}
-	signed, err := l.key(o, registrationSig, c.GetTopicId(), hex.EncodeToString(challenge))
+	signed, err := l.accepted(o, c, record.GetInterpretation(), record.GetUserSignature())
 	if err != nil {
 		return err
 	}
@@ -733,7 +769,18 @@ func (l *ledger) SetVote(_ context.Context, callerID string, record *v1.VoteSign
 	if found && standing.GetRemoval() != nil {
 		return o.kind(store.AlreadyExists, nil)
 	}
-	return l.put(o, k, record)
+	signed, err := l.accepted(o, c, record.GetInterpretation(), record.GetUserSignature())
+	if err != nil {
+		return err
+	}
+	if err := l.free(o, signed); err != nil {
+		return err
+	}
+	if err := l.put(o, k, record); err != nil {
+		return err
+	}
+	// A vote has no id of its own: its challenge is held by its prop.
+	return l.put(o, signed, heldBy{ID: c.GetPropId()})
 }
 
 func (l *ledger) ListVotes(_ context.Context, topicID, propID string) ([]*v1.VoteSigned, error) {
