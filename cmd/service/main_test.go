@@ -19,6 +19,9 @@ func TestServiceConfig_DeviceLinks(t *testing.T) {
 	if cfg.DeviceLinks == nil {
 		t.Fatal("DeviceLinks is nil: the device-link routes would answer 503")
 	}
+	if !cfg.Ledger {
+		t.Fatal("Ledger is false: the healthcheck would say this server keeps no ledger")
+	}
 	if cfg.Now == nil || !cfg.Now().Equal(now) {
 		t.Fatal("Now is not the shared clock")
 	}

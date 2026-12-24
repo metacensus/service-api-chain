@@ -58,5 +58,6 @@ func serviceConfig(st store.Store, unsigned store.Unsigned, cfg config.Service, 
 		Unsigned:    unsigned,
 		Now:         now,
 		DeviceLinks: devicelinks.New(now, signing.ParticipantPolicy(cfg.AllowedOrigins...)),
+		Ledger:      true,
 	}
 }
