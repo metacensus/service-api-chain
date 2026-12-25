@@ -57,6 +57,15 @@ func (s *chainStore) EnrollKey(ctx context.Context, callerID string, record *v1.
 	return s.submit(ctx, on(channels.Users), wire.EnrollKey, args)
 }
 
+// CreateKeyRevocation writes on metacensus.users, where the keys it ends live.
+func (s *chainStore) CreateKeyRevocation(ctx context.Context, callerID string, record *v1.KeyRevocationSigned) error {
+	return s.write(ctx, on(channels.Users), wire.CreateKeyRevocation, callerID, record)
+}
+
+func (s *chainStore) ListKeyRevocations(ctx context.Context, userID string) ([]*v1.KeyRevocationSigned, error) {
+	return listRecords[*v1.KeyRevocationSigned](ctx, s, on(channels.Users), wire.ListKeyRevocations, userID)
+}
+
 // Authenticate evaluates the login on metacensus.users, where the keys live.
 func (s *chainStore) Authenticate(ctx context.Context, keyIDs []string, challenge []byte, assertion *v1.Signature_Assertion) (string, error) {
 	args, err := wire.EncodeAuthenticate(keyIDs, challenge, assertion)

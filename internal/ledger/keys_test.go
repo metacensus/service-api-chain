@@ -171,3 +171,60 @@ func TestLedger_ListKeys(t *testing.T) {
 		})
 	}
 }
+
+// revocationOf drafts the revocation of keys on owner's account, signed by
+// signer and recorded at recorded.
+func revocationOf(t *testing.T, owner, signer *person, recorded time.Time, keys ...*person) *v1.KeyRevocationSigned {
+	t.Helper()
+	content := &v1.KeyRevocation{UserId: owner.user.GetId()}
+	for _, k := range keys {
+		content.KeyIds = append(content.KeyIds, k.KeyID)
+	}
+	interp, sig := signer.SignAt(t, storetest.Origin, content, recorded)
+	return &v1.KeyRevocationSigned{Id: store.NewID(store.KeyRevocationID), Recorded: timestamppb.New(recorded), Content: content, Interpretation: interp, UserSignature: sig}
+}
+
+// A revocation marks each named key's binding with its recorded, beside the
+// record and its id's owner, in bytes every endorsing peer writes alike. None
+// is recorded at the zero time, which Key.Revoked reads as live.
+func TestLedger_CreateKeyRevocation(t *testing.T) {
+	ada, phone, tablet := newPerson(t, "ada"), newPerson(t, "phone"), newPerson(t, "tablet")
+	tests := []struct {
+		name     string
+		recorded time.Time
+		want     store.Kind
+		then     func(t *testing.T, w *world, revocation *v1.KeyRevocationSigned)
+	}{
+		{
+			name: "error - recorded at the zero time", recorded: time.Time{}, want: store.InvalidContent,
+			then: func(t *testing.T, w *world, _ *v1.KeyRevocationSigned) {
+				assertRaw(t, w.raw("key", phone.KeyID), fmt.Sprintf(`{"owner":%q,"publicKey":%q}`, ada.user.GetId(), phone.PublicKey))
+			},
+		},
+		{
+			name: "success - marks the named key, and stores the record and its id", recorded: at.AsTime(),
+			then: func(t *testing.T, w *world, revocation *v1.KeyRevocationSigned) {
+				assertRaw(t, w.raw("key", phone.KeyID), fmt.Sprintf(`{"owner":%q,"publicKey":%q,"revoked":%q}`, ada.user.GetId(), phone.PublicKey, at.AsTime().Format(time.RFC3339Nano)))
+				assertRaw(t, w.raw("key", ada.KeyID), fmt.Sprintf(`{"owner":%q,"publicKey":%q}`, ada.user.GetId(), ada.PublicKey))
+				assertRaw(t, w.raw("revocation", ada.user.GetId(), revocation.GetId()), string(canonical(t, revocation)))
+				assertRaw(t, w.raw("revocationby", revocation.GetId()), fmt.Sprintf(`{"id":%q}`, ada.user.GetId()))
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.enroll(ada)
+			for _, device := range []*person{phone, tablet} {
+				record, possession := enrolment(t, ada, ada, device, store.NewID(store.KeyID), at.AsTime())
+				w.must(func(s store.Store) error { return s.EnrollKey(ctx, ada.user.GetId(), record, possession) })
+			}
+			revocation := revocationOf(t, ada, ada, tt.recorded, phone)
+			err := w.invoke(func(s store.Store) error {
+				return s.(revoker).CreateKeyRevocation(ctx, ada.user.GetId(), revocation)
+			})
+			assertKind(t, err, tt.want)
+			tt.then(t, w, revocation)
+		})
+	}
+}

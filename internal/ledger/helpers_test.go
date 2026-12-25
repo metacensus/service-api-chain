@@ -168,3 +168,10 @@ func (failingKV) Put(string, []byte) error   { return errBackend }
 func (failingKV) Scan(string, ...string) (iter.Seq2[[]byte, error], error) {
 	return nil, errBackend
 }
+
+// revoker is the ledger's key revocations, called on the ledger until
+// store.Store declares them.
+type revoker interface {
+	CreateKeyRevocation(ctx context.Context, callerID string, record *v1.KeyRevocationSigned) error
+	ListKeyRevocations(ctx context.Context, userID string) ([]*v1.KeyRevocationSigned, error)
+}

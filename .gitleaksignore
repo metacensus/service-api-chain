@@ -1,0 +1,2 @@
+# A synthetic key revocation id in a test fixture, not a credential.
+6754f18d85b930eea7f5fa997a27caeea4045baa:internal/gateway/store_test.go:generic-api-key:36

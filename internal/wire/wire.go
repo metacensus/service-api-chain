@@ -36,6 +36,9 @@ const (
 	GetProp      = "GetProp"
 	ListProps    = "ListProps"
 
+	CreateKeyRevocation = "CreateKeyRevocation"
+	ListKeyRevocations  = "ListKeyRevocations"
+
 	CreateProtocolRegistration = "CreateProtocolRegistration"
 	ListProtocolRegistrations  = "ListProtocolRegistrations"
 
@@ -59,7 +62,9 @@ const (
 	GetPublicationVersion    = "GetPublicationVersion"
 	ListPublicationVersions  = "ListPublicationVersions"
 
-	// GetKey has no store method: it is ledger.Registry.Key, asked of metacensus.users.
+	// GetKey has no store method: it is ledger.Registry.Key, asked of
+	// metacensus.users. It answers an EncodeList of the owner, the public key,
+	// and Key.Revoked as RFC 3339, empty while the key is live.
 	GetKey = "GetKey"
 )
 

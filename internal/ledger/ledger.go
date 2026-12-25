@@ -16,6 +16,7 @@ import (
 	"iter"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/metacensus/library-api/go/contract"
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
@@ -56,6 +57,11 @@ const (
 	enrolledType   = "enrolled"
 	enrolledByType = "enrolledby"
 
+	// revocationType holds a KeyRevocationSigned under its owner and id;
+	// revocationByType holds its owner under its id, as enrolledByType does.
+	revocationType   = "revocation"
+	revocationByType = "revocationby"
+
 	publicationType = "publication"
 	paperType       = "paper"
 	includesType    = "includes"
@@ -63,26 +69,36 @@ const (
 
 // heldBy indexes an identifier, under its scheme's object type, to the
 // publication or version holding it, a (topic, publication) pair to the
-// paper including it, an enrolled key's record id to its owner, and a created
-// user's email to the user.
+// paper including it, an enrolled key's or a revocation's record id to its
+// owner, and a created user's email to the user.
 type heldBy struct {
 	ID string `json:"id"`
 }
 
-type keyRecord struct {
-	Owner     string `json:"owner"`
-	PublicKey string `json:"publicKey"`
+// Key is a bound key: the account it belongs to, its public key, and the
+// recorded of the revocation that ended it, zero while it is live. A revoked
+// key signs, logs in and vouches for nothing once its revocation is written,
+// whatever the recorded of the write it signs.
+type Key struct {
+	Owner     string    `json:"owner"`
+	PublicKey string    `json:"publicKey"`
+	Revoked   time.Time `json:"revoked,omitzero"`
 }
+
+func (k Key) live() bool { return k.Revoked.IsZero() }
 
 // Registry is what metacensus.users and metacensus.topics own, as a write on
 // another channel reads it. That read is outside the read set and not
-// re-validated at commit, which is safe while keys, topics and publications
-// are never changed or removed and a topic's members are its author alone. A
-// key is bound once, by sign-up or by EnrollKey, and stays bound when the
-// content of its record is removed. Once passed props admit and expel members,
-// a write racing an expulsion may pass; closing that race is planned work.
+// re-validated at commit, which is safe while topics and publications are
+// never changed or removed and a topic's members are its author alone. A key
+// is bound once, by sign-up or by EnrollKey, and stays bound when the content
+// of its record is removed and when it is revoked. A write on another channel
+// racing the revocation of its signing key may pass, as one racing an
+// expulsion will once passed props admit and expel members; closing those
+// races is planned work. A write on metacensus.users reads keys in its own
+// transaction, so no write there races a revocation.
 type Registry interface {
-	Key(keyID string) (owner, publicKey string, found bool, err error)
+	Key(keyID string) (key Key, found bool, err error)
 	HasTopic(topicID string) (bool, error)
 	HasPublication(publicationID string) (bool, error)
 	HasUser(userID string) (bool, error)
@@ -95,20 +111,20 @@ func Local(kv KV) Registry { return local{kv} }
 
 type local struct{ kv KV }
 
-func (r local) Key(keyID string) (owner, publicKey string, found bool, err error) {
+func (r local) Key(keyID string) (Key, bool, error) {
 	k, err := r.kv.Key(keyType, keyID)
 	if err != nil {
-		return "", "", false, nil // a key_id the world state cannot hold names no enrolled key
+		return Key{}, false, nil // a key_id the world state cannot hold names no enrolled key
 	}
 	b, err := r.kv.Get(k)
 	if err != nil || b == nil {
-		return "", "", false, err
+		return Key{}, false, err
 	}
-	var rec keyRecord
+	var rec Key
 	if err := json.Unmarshal(b, &rec); err != nil {
-		return "", "", false, err
+		return Key{}, false, err
 	}
-	return rec.Owner, rec.PublicKey, true, nil
+	return rec, true, nil
 }
 
 func (r local) HasTopic(topicID string) (bool, error) {
@@ -300,14 +316,14 @@ func (l *ledger) authorize(o op, callerID string, content proto.Message, interp 
 
 // authorizeBy is authorize resolving the signing key through keys.
 func (l *ledger) authorizeBy(keys Registry, o op, callerID string, content proto.Message, interp *v1.Interpretation, sig *v1.Signature, recorded *timestamppb.Timestamp) error {
-	owner, publicKey, found, err := keys.Key(sig.GetKeyId())
+	key, found, err := keys.Key(sig.GetKeyId())
 	if err != nil {
 		return o.wrap(err)
 	}
-	if !found || owner != callerID {
+	if !found || key.Owner != callerID || !key.live() {
 		return o.kind(store.Unauthenticated, nil)
 	}
-	pub, err := signing.DecodePublicKey(publicKey)
+	pub, err := signing.DecodePublicKey(key.PublicKey)
 	if err != nil {
 		return o.wrap(err)
 	}
@@ -373,7 +389,7 @@ func (l *ledger) CreateUser(_ context.Context, record *v1.UserSigned, publicKey 
 	if err := l.put(o, emailKey, heldBy{ID: record.GetId()}); err != nil {
 		return err
 	}
-	return l.put(o, keyKey, keyRecord{Owner: record.GetId(), PublicKey: publicKey})
+	return l.put(o, keyKey, Key{Owner: record.GetId(), PublicKey: publicKey})
 }
 
 // EnrollKey binds the key of record to callerID's account in the registry
@@ -423,7 +439,7 @@ func (l *ledger) EnrollKey(_ context.Context, callerID string, record *v1.KeySig
 	if err := l.put(o, byKey, heldBy{ID: callerID}); err != nil {
 		return err
 	}
-	return l.put(o, keyKey, keyRecord{Owner: callerID, PublicKey: c.GetPublicKey()})
+	return l.put(o, keyKey, Key{Owner: callerID, PublicKey: c.GetPublicKey()})
 }
 
 // ListKeys returns the keys userID enrolled through EnrollKey, oldest first.
@@ -443,32 +459,166 @@ func (l *ledger) ListKeys(_ context.Context, userID string) ([]*v1.KeySigned, er
 }
 
 // Authenticate returns the owner of the first of keyIDs that is enrolled,
-// when assertion stands as a login under challenge. It writes nothing. No
-// enrolled key and an assertion that fails answer with the same Kind,
-// Unauthenticated; the cause stays in logs. It runs on metacensus.users, so it
-// reads keys from its own world state and not through the cross-channel
-// registry.
+// when that key is live and assertion stands as a login under challenge. It
+// writes nothing. No enrolled key, a revoked one and an assertion that fails
+// answer with the same Kind, Unauthenticated; the cause stays in logs. It
+// runs on metacensus.users, so it reads keys from its own world state and not
+// through the cross-channel registry.
 func (l *ledger) Authenticate(_ context.Context, keyIDs []string, challenge []byte, assertion *v1.Signature_Assertion) (string, error) {
 	const o = op("Authenticate")
 	keys := Local(l.kv)
 	for _, keyID := range keyIDs {
-		owner, publicKey, found, err := keys.Key(keyID)
+		key, found, err := keys.Key(keyID)
 		if err != nil {
 			return "", o.wrap(err)
 		}
 		if !found {
 			continue
 		}
-		pub, err := signing.DecodePublicKey(publicKey)
+		if !key.live() {
+			return "", o.kind(store.Unauthenticated, fmt.Errorf("key %s is revoked", keyID))
+		}
+		pub, err := signing.DecodePublicKey(key.PublicKey)
 		if err != nil {
 			return "", o.wrap(err)
 		}
 		if err := signing.VerifyAssertion(pub, assertion, challenge, l.policy); err != nil {
 			return "", o.kind(store.Unauthenticated, err)
 		}
-		return owner, nil
+		return key.Owner, nil
 	}
 	return "", o.kind(store.Unauthenticated, nil)
+}
+
+// CreateKeyRevocation ends keys of callerID's account: each named key's
+// binding takes the revocation's recorded as Key.Revoked, and stays bound. It
+// runs on metacensus.users with the keys, so its checks read what its writes
+// replace, in one transaction.
+func (l *ledger) CreateKeyRevocation(_ context.Context, callerID string, record *v1.KeyRevocationSigned) error {
+	const o = op("CreateKeyRevocation")
+	c := record.GetContent()
+	keys := Local(l.kv)
+	if err := l.authorizeBy(keys, o, callerID, c, record.GetInterpretation(), record.GetUserSignature(), record.GetRecorded()); err != nil {
+		return err
+	}
+	if err := validID(o, store.KeyRevocationID, record.GetId()); err != nil {
+		return err
+	}
+	// Key.Revoked's zero is a live key, so no revocation is recorded at it.
+	if record.GetRecorded().AsTime().IsZero() {
+		return o.kind(store.InvalidContent, errors.New("recorded is the zero time"))
+	}
+	named := c.GetKeyIds()
+	if len(named) == 0 || c.GetUserId() != callerID {
+		return o.kind(store.InvalidContent, nil)
+	}
+	bound := make([]Key, len(named))
+	for i, keyID := range named {
+		key, found, err := keys.Key(keyID)
+		if err != nil {
+			return o.wrap(err)
+		}
+		if slices.Contains(named[:i], keyID) || !found || key.Owner != callerID {
+			return o.kind(store.InvalidContent, nil)
+		}
+		bound[i] = key
+	}
+	live, err := l.liveKeys(o, callerID)
+	if err != nil {
+		return err
+	}
+	kept := slices.DeleteFunc(live, func(keyID string) bool { return slices.Contains(named, keyID) })
+	if len(kept) < keptLiveKeys {
+		return o.kind(store.InvalidContent, fmt.Errorf("the revocation would leave the account %d live keys, fewer than %d", len(kept), keptLiveKeys))
+	}
+	if slices.ContainsFunc(bound, func(k Key) bool { return !k.live() }) {
+		return o.kind(store.AlreadyExists, errors.New("a named key is already revoked"))
+	}
+	recordKey, err := l.key(o, revocationType, callerID, record.GetId())
+	if err != nil {
+		return err
+	}
+	byKey, err := l.key(o, revocationByType, record.GetId())
+	if err != nil {
+		return err
+	}
+	if err := l.free(o, byKey); err != nil {
+		return err
+	}
+	if err := l.put(o, recordKey, record); err != nil {
+		return err
+	}
+	if err := l.put(o, byKey, heldBy{ID: callerID}); err != nil {
+		return err
+	}
+	revoked := record.GetRecorded().AsTime().UTC()
+	for i, keyID := range named {
+		keyKey, err := l.key(o, keyType, keyID)
+		if err != nil {
+			return err
+		}
+		bound[i].Revoked = revoked
+		if err := l.put(o, keyKey, bound[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// keptLiveKeys is how many live keys an account keeps through a revocation.
+const keptLiveKeys = 2
+
+// liveKeys is the key ids of userID's account that are not revoked: its
+// sign-up key, then each key it enrolled.
+func (l *ledger) liveKeys(o op, userID string) ([]string, error) {
+	user, err := read[*v1.UserSigned](l, o, userType, userID)
+	if err != nil {
+		return nil, err
+	}
+	ids := []string{user.GetUserSignature().GetKeyId()}
+	enrolled, err := list[*v1.KeySigned](l, o, enrolledType, userID)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range enrolled {
+		pub, err := signing.DecodePublicKey(k.GetContent().GetPublicKey())
+		if err != nil {
+			return nil, o.wrap(err)
+		}
+		id, err := signing.KeyID(pub)
+		if err != nil {
+			return nil, o.wrap(err)
+		}
+		ids = append(ids, id)
+	}
+	keys := Local(l.kv)
+	var live []string
+	for _, id := range ids {
+		key, found, err := keys.Key(id)
+		if err != nil {
+			return nil, o.wrap(err)
+		}
+		if found && key.live() {
+			live = append(live, id)
+		}
+	}
+	return live, nil
+}
+
+// ListKeyRevocations returns userID's revocations, oldest first.
+func (l *ledger) ListKeyRevocations(_ context.Context, userID string) ([]*v1.KeyRevocationSigned, error) {
+	const o = op("ListKeyRevocations")
+	if userID == "" {
+		return nil, nil
+	}
+	revocations, err := list[*v1.KeyRevocationSigned](l, o, revocationType, userID)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(revocations, func(a, b *v1.KeyRevocationSigned) int {
+		return a.GetRecorded().AsTime().Compare(b.GetRecorded().AsTime())
+	})
+	return revocations, nil
 }
 
 func (l *ledger) GetUser(_ context.Context, id string) (*v1.UserSigned, error) {
@@ -755,11 +905,11 @@ func (l *ledger) ListTopicVotes(_ context.Context, topicID, userID string) ([]*v
 
 // owner is who a key id belongs to; found is false for a key no user owns.
 func (l *ledger) owner(o op, keyID string) (owner string, found bool, err error) {
-	owner, _, found, err = l.registry.Key(keyID)
+	key, found, err := l.registry.Key(keyID)
 	if err != nil {
 		return "", false, o.wrap(err)
 	}
-	return owner, found, nil
+	return key.Owner, found, nil
 }
 
 // founder is the owner of the topic's signing key; a topic whose key no user
