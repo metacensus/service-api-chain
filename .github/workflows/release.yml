@@ -12,6 +12,20 @@ permissions:
 jobs:
   verify:
     name: Verify
+    permissions:
+      actions: read
+      contents: read
+    uses: metacensus/skills/.github/workflows/verify-main-ci.yml@9b746af9178185b6d625a5d3aebb6f4d1cedc74d # main
+    with:
+      workflow: pull_request.yml
+
+  gate:
+    name: Gate
+    permissions:
+      contents: read
+    needs: [verify, gate]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.gate.result == 'success' || needs.gate.result == 'skipped') }}
+    if: needs.verify.outputs.found == 'false'
     uses: ./.github/workflows/build.yml
 
   publish-image:
