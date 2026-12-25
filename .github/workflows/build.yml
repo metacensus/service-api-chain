@@ -43,15 +43,15 @@ jobs:
       - run: make test-integration
 
   # Beside the jobs above, not instead of them: those build at the api version
-  # go.mod requires, this at api's main, so metacensus/library-api#94 never goes red
+  # go.mod requires, this at library-api's main, so metacensus/library-api#94 never goes red
   # on this repository's account (#34).
   api-main:
-    name: Against api's main
+    name: Against library-api's main
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Checkout api's main
+      - name: Checkout library-api's main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: metacensus/library-api
@@ -67,7 +67,7 @@ jobs:
           echo "Built against metacensus/library-api@$(git -C .library-api rev-parse HEAD)." >> "$GITHUB_STEP_SUMMARY"
       # Its own step, so a registry failure isn't read as a test timeout; uncached because the tag floats.
       - run: docker pull ghcr.io/hyperledger-labs/microfab:latest
-      # -mod=mod records go.sum entries for anything api's main requires.
+      # -mod=mod records go.sum entries for anything library-api's main requires.
       - run: make api-check
         env:
           GOWORK: "off"
