@@ -18,19 +18,8 @@ jobs:
           go-version-file: go.mod
       - run: make lint
 
-  test:
-    name: Unit tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - run: make test-race
-
   integration:
-    name: Integration
+    name: Unit and integration tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -44,9 +33,11 @@ jobs:
 
   # Beside the jobs above, not instead of them: those build at the library-api version
   # go.mod requires, this at library-api's main, so metacensus/library-api#94 never goes red
-  # on this repository's account (#34).
+  # on this repository's account (#34). It runs in the merge queue and weekly, not on each
+  # pull request push: library-api's main moves independently of the change under review.
   api-main:
     name: Against library-api's main
+    if: github.event_name == 'merge_group' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
