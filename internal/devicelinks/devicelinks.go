@@ -11,6 +11,7 @@ package devicelinks
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -124,6 +125,27 @@ func (s *Store) ProveDeviceLink(_ context.Context, id string, possession *v1.Dev
 	}
 	l.State, l.Possession = v1.DeviceLink_Proven, clone(possession)
 	return nil
+}
+
+// DeviceLinkHoldsKey reports whether a live link, in any state, holds a key
+// whose key_id, its public key's thumbprint, is among keyIDs.
+func (s *Store) DeviceLinkHoldsKey(_ context.Context, keyIDs []string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id := range s.links {
+		l, ok := s.live(id)
+		if !ok {
+			continue
+		}
+		pub, err := signing.DecodePublicKey(l.GetPublicKey())
+		if err != nil {
+			continue
+		}
+		if keyID, err := signing.KeyID(pub); err == nil && slices.Contains(keyIDs, keyID) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // possesses reports whether possession is the link's key's proof over the
