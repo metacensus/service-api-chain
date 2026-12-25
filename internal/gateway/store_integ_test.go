@@ -34,12 +34,6 @@ var (
 	perTopicUnsigned store.Unsigned
 )
 
-// userCreator is the gateway's CreateUser, called on the store until
-// store.Store declares it.
-type userCreator interface {
-	CreateUser(ctx context.Context, record *v1.UserSigned, publicKey string) error
-}
-
 // registrations is the protocol registrations the gateway serves until
 // store.Store declares them.
 type registrations interface {
@@ -172,7 +166,7 @@ func TestStore_Conflict(t *testing.T) {
 			<-start
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
-			errs[i] = perTopic.(userCreator).CreateUser(ctx, user, p.PublicKey)
+			errs[i] = perTopic.CreateUser(ctx, user, p.PublicKey)
 		})
 	}
 	close(start)
@@ -210,7 +204,7 @@ func TestStore_TopicReads(t *testing.T) {
 	enrol := func(email string) (fabrictest.Person, string) {
 		p := fabrictest.NewPerson(t)
 		u := p.User(t, storetest.Origin, store.NewID(store.UserID), fabrictest.Unique(email)+"@"+storetest.RPID)
-		if err := perTopic.(userCreator).CreateUser(ctx, u, p.PublicKey); err != nil {
+		if err := perTopic.CreateUser(ctx, u, p.PublicKey); err != nil {
 			t.Fatalf("enrol: %v", err)
 		}
 		return p, u.GetId()
@@ -341,7 +335,7 @@ func TestStore_AuthenticateEnrolledKey(t *testing.T) {
 
 	ada, phone := fabrictest.NewPerson(t), fabrictest.NewPerson(t)
 	user := ada.User(t, storetest.Origin, store.NewID(store.UserID), fabrictest.Unique("ada")+"@"+storetest.RPID)
-	if err := perTopic.(userCreator).CreateUser(ctx, user, ada.PublicKey); err != nil {
+	if err := perTopic.CreateUser(ctx, user, ada.PublicKey); err != nil {
 		t.Fatalf("enrol: %v", err)
 	}
 	login := func(who fabrictest.Person) (string, error) {

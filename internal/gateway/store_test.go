@@ -78,12 +78,6 @@ func assertKind(t *testing.T, err error, want store.Kind) {
 	}
 }
 
-// userCreator is the gateway's CreateUser, called on the store until
-// store.Store declares it.
-type userCreator interface {
-	CreateUser(ctx context.Context, record *v1.UserSigned, publicKey string) error
-}
-
 func TestStore_Writes(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -92,17 +86,9 @@ func TestStore_Writes(t *testing.T) {
 		wantArgs func(t *testing.T) [][]byte
 	}{
 		{
-			name:   "success - EnrollUser",
-			method: wire.EnrollUser,
-			call:   func(s store.Store) error { return s.(*chainStore).EnrollUser(t.Context(), user, "pub", "hash") },
-			wantArgs: func(t *testing.T) [][]byte {
-				return [][]byte{mustRecord(t, user), []byte("pub"), []byte("hash")}
-			},
-		},
-		{
 			name:   "success - CreateUser",
 			method: wire.CreateUser,
-			call:   func(s store.Store) error { return s.(userCreator).CreateUser(t.Context(), user, "pub") },
+			call:   func(s store.Store) error { return s.CreateUser(t.Context(), user, "pub") },
 			wantArgs: func(t *testing.T) [][]byte {
 				return [][]byte{mustRecord(t, user), []byte("pub")}
 			},
@@ -171,37 +157,6 @@ func TestStore_Writes(t *testing.T) {
 			assertKind(t, err, "")
 			if !errors.Is(err, errBoom) {
 				t.Errorf("cause lost: %v", err)
-			}
-		})
-	}
-}
-
-func TestStore_Credential(t *testing.T) {
-	tests := []struct {
-		name     string
-		out      []byte
-		err      error
-		wantID   string
-		wantHash string
-		wantKind store.Kind
-		wantErr  bool
-	}{
-		{name: "success - id and hash", out: wire.EncodeList([][]byte{[]byte("u1"), []byte("h")}), wantID: "u1", wantHash: "h"},
-		{name: "error - one item", out: wire.EncodeList([][]byte{[]byte("u1")}), wantErr: true},
-		{name: "error - malformed list", out: []byte{0xff}, wantErr: true},
-		{name: "error - unauthenticated from the chaincode", err: statusWithDetails(t, codes.Aborted, wire.ErrorMessage(store.Unauthenticated)), wantKind: store.Unauthenticated, wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			f := &fakeContract{out: tt.out, err: tt.err}
-			id, hash, err := storeOver(f).(*chainStore).Credential(t.Context(), "a@b.c")
-			assertCall(t, f, false, wire.Credential, [][]byte{[]byte("a@b.c")})
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
-			}
-			assertKind(t, err, tt.wantKind)
-			if id != tt.wantID || hash != tt.wantHash {
-				t.Errorf("got (%q, %q), want (%q, %q)", id, hash, tt.wantID, tt.wantHash)
 			}
 		})
 	}
@@ -345,7 +300,7 @@ func TestNetwork_Papers(t *testing.T) {
 	ctx := t.Context()
 	p := fabrictest.NewPerson(t)
 	u := p.User(t, storetest.Origin, store.NewID(store.UserID), "ada@example.test")
-	if err := cs.EnrollUser(ctx, u, p.PublicKey, "hash"); err != nil {
+	if err := cs.CreateUser(ctx, u, p.PublicKey); err != nil {
 		t.Fatal(err)
 	}
 	ada := member{Person: p, id: u.GetId()}

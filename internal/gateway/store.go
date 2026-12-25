@@ -40,15 +40,6 @@ type chainStore struct {
 	provision channels.Provision
 }
 
-func (s *chainStore) EnrollUser(ctx context.Context, record *v1.UserSigned, publicKey, passwordHash string) error {
-	args, err := wire.EncodeEnrollUser(record, publicKey, passwordHash)
-	if err != nil {
-		return failure(wire.EnrollUser, err)
-	}
-	return s.submit(ctx, on(channels.Users), wire.EnrollUser, args)
-}
-
-// CreateUser is not yet on store.Store, so nothing asserts the interface for it.
 func (s *chainStore) CreateUser(ctx context.Context, record *v1.UserSigned, publicKey string) error {
 	args, err := wire.EncodeCreateUser(record, publicKey)
 	if err != nil {
@@ -111,21 +102,6 @@ func (s *chainStore) CreatePublication(ctx context.Context, record *v1.Publicati
 
 func (s *chainStore) CreatePublicationVersion(ctx context.Context, record *v1.PublicationVersion) error {
 	return s.unsigned(ctx, on(channels.Topics), wire.CreatePublicationVersion, record)
-}
-
-func (s *chainStore) Credential(ctx context.Context, email string) (id, passwordHash string, err error) {
-	out, err := s.evaluate(ctx, on(channels.Users), wire.Credential, email)
-	if err != nil {
-		return "", "", err
-	}
-	items, err := wire.DecodeList(out)
-	if err == nil && len(items) != 2 {
-		err = fmt.Errorf("credential has %d items, want 2", len(items))
-	}
-	if err != nil {
-		return "", "", failure(wire.Credential, err)
-	}
-	return string(items[0]), string(items[1]), nil
 }
 
 func (s *chainStore) GetUser(ctx context.Context, id string) (*v1.UserSigned, error) {

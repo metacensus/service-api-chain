@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/metacensus/library-api/go/auth"
 	"github.com/metacensus/library-api/go/service"
 	"github.com/metacensus/library-api/go/signing"
 	"github.com/metacensus/library-api/go/store"
@@ -49,8 +50,9 @@ func run(logger *slog.Logger) error {
 }
 
 // serviceConfig takes the unsigned store apart from the store, so the
-// publication and paper routes are served whatever st is. It holds device links in this process's memory, read against the
-// clock the service stamps with and held to the policy the chaincode holds a
+// publication and paper routes are served whatever st is. It holds device
+// links, sessions and login challenges in this process's memory, on the clock
+// the service stamps with, and device links to the policy the chaincode holds a
 // user's signature to.
 func serviceConfig(st store.Store, unsigned store.Unsigned, cfg config.Service, now func() time.Time) service.Config {
 	return service.Config{
@@ -58,6 +60,8 @@ func serviceConfig(st store.Store, unsigned store.Unsigned, cfg config.Service, 
 		Unsigned:    unsigned,
 		Now:         now,
 		DeviceLinks: devicelinks.New(now, signing.ParticipantPolicy(cfg.AllowedOrigins...)),
+		Sessions:    auth.NewMemorySessionsWith(auth.MemoryConfig{Now: now}),
+		Challenges:  auth.NewMemoryChallenges(auth.ChallengeConfig{Now: now}),
 		Ledger:      true,
 	}
 }

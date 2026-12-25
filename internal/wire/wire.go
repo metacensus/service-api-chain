@@ -7,9 +7,8 @@
 // method's arguments in order, without ctx: a record as Record encodes it, a
 // list of records as EncodeRecords encodes it, anything else as a UTF-8
 // string; a list of strings as an EncodeList of them, and a challenge as its
-// raw bytes. A read answers with one Record, a list with EncodeRecords,
-// Credential with an EncodeList of [id, passwordHash], and Authenticate with
-// the user id as bare UTF-8.
+// raw bytes. A read answers with one Record or a list with EncodeRecords, and
+// Authenticate with the user id as bare UTF-8.
 package wire
 
 import (
@@ -24,12 +23,10 @@ import (
 )
 
 const (
-	EnrollUser   = "EnrollUser"
 	CreateUser   = "CreateUser"
 	EnrollKey    = "EnrollKey"
 	ListKeys     = "ListKeys"
 	Authenticate = "Authenticate"
-	Credential   = "Credential"
 	GetUser      = "GetUser"
 	ListUsers    = "ListUsers"
 	CreateTopic  = "CreateTopic"
@@ -103,25 +100,6 @@ func DecodeRecords[R proto.Message](b []byte) ([]R, error) {
 		}
 	}
 	return recs, nil
-}
-
-func EncodeEnrollUser(record *v1.UserSigned, publicKey, passwordHash string) ([][]byte, error) {
-	rec, err := Record(record)
-	if err != nil {
-		return nil, err
-	}
-	return [][]byte{rec, []byte(publicKey), []byte(passwordHash)}, nil
-}
-
-func DecodeEnrollUser(args [][]byte) (record *v1.UserSigned, publicKey, passwordHash string, err error) {
-	if err := arity(args, 3); err != nil {
-		return nil, "", "", err
-	}
-	record = &v1.UserSigned{}
-	if err := proto.Unmarshal(args[0], record); err != nil {
-		return nil, "", "", store.Errf(store.InvalidContent, "wire", fmt.Errorf("record: %w", err))
-	}
-	return record, string(args[1]), string(args[2]), nil
 }
 
 // EncodeCreateUser carries a sign-up in CreateUser's argument order: the

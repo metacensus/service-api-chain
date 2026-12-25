@@ -27,13 +27,12 @@ var (
 
 type person struct {
 	fabrictest.Person
-	hash string
 	user *v1.UserSigned
 }
 
 func newPerson(t *testing.T, name string) *person {
 	t.Helper()
-	p := &person{Person: fabrictest.NewPerson(t), hash: "hash-of-" + name}
+	p := &person{Person: fabrictest.NewPerson(t)}
 	id := store.NewID(store.UserID)
 	content := &v1.User{Name: name, Email: name + "@example.test", Country: "GB"}
 	interp, sig := p.sign(t, content)
@@ -85,12 +84,6 @@ type world struct {
 
 func newWorld(t *testing.T) *world { return &world{t: t, state: memkv.New()} }
 
-// credentialer is the ledger's Credential, called on the ledger rather than
-// through store.Store.
-type credentialer interface {
-	Credential(ctx context.Context, email string) (id, passwordHash string, err error)
-}
-
 // registrar is the ledger's protocol registrations, called on the ledger until
 // store.Store declares them.
 type registrar interface {
@@ -112,7 +105,7 @@ func (w *world) must(f func(store.Store) error) {
 func (w *world) enroll(p *person) {
 	w.t.Helper()
 	w.must(func(s store.Store) error {
-		return s.(userCreator).CreateUser(context.Background(), p.user, p.PublicKey)
+		return s.CreateUser(context.Background(), p.user, p.PublicKey)
 	})
 }
 
