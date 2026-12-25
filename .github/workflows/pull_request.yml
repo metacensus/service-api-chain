@@ -3,7 +3,7 @@ name: Pull request
 on:
   pull_request:
     branches: [main]
-  # The merge queue (#35) reruns everything against main as it stands at merge time.
+  # The merge queue reruns everything against main as it stands at merge time.
   merge_group:
 
 concurrency:
