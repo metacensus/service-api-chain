@@ -17,7 +17,7 @@ const (
 	stageType     = "stage"     // (publication, stage, published) → heldBy the version
 )
 
-// The id kind of a version, as library-api#197 names it; store declares it
+// The id kind of a version, as `store.PublicationVersionID` names it; store declares it
 // beside the methods below.
 const versionKind store.IDKind = "version"
 

@@ -43,8 +43,8 @@ jobs:
       - run: make test-integration
 
   # Beside the jobs above, not instead of them: those build at the library-api version
-  # go.mod requires, this at library-api's main, so metacensus/library-api#94 never goes red
-  # on this repository's account (#34).
+  # go.mod requires, this at library-api's main, so a break at library-api's main never goes red
+  # on this repository's account.
   api-main:
     name: Against library-api's main
     runs-on: ubuntu-latest
