@@ -778,7 +778,7 @@ func (l *ledger) founder(o op, topic *v1.TopicSigned) (string, error) {
 
 // ListMembers is the topic's members: its author, joined when the topic was
 // recorded. Passed UserAdmit and UserExpulse props will add and remove members
-// once library-api#246 decides when a prop passes.
+// once https://github.com/metacensus/library-api/issues/132 decides when a prop passes.
 func (l *ledger) ListMembers(_ context.Context, topicID string) ([]*v1.Member, error) {
 	const o = op("ListMembers")
 	topic, err := read[*v1.TopicSigned](l, o, topicType, topicID)

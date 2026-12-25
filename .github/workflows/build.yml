@@ -32,9 +32,9 @@ jobs:
       - run: make test-integration
 
   # Beside the jobs above, not instead of them: those build at the library-api version
-  # go.mod requires, this at library-api's main, so metacensus/library-api#94 never goes red
-  # on this repository's account (#34). It runs in the merge queue and weekly, not on each
-  # pull request push: library-api's main moves independently of the change under review.
+  # go.mod requires, this at library-api's main, so a break at library-api's main never goes red
+  # on this repository's account. It runs in the merge queue and weekly, not on each pull
+  # request push: library-api's main moves independently of the change under review.
   api-main:
     name: Against library-api's main
     if: github.event_name == 'merge_group' || github.event_name == 'schedule'
