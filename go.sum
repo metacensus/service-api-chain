@@ -70,8 +70,6 @@ github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e h1:Q6MvJtQK/iRcRt
 github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e/go.mod h1:autxFIvghDt3jPTLoqZ9OZ7s9qTGNAWmYCjVFWPX/zg=
 github.com/magiconair/properties v1.18.12 h1:sT9zQpvTB3B4gzrX0tmZNTEaGyg8Zw55MFYRE32Mr9I=
 github.com/magiconair/properties v1.18.12/go.mod h1:Dhd985XPs7jluiymwWYZ0G4Z61jb3vdS329zhj2hYo0=
-github.com/metacensus/library-api v0.68.0 h1:PEUomGa3pc+mXlrkd76PGPlHL2zGL5MXwFibgM9CH1g=
-github.com/metacensus/library-api v0.68.0/go.mod h1:AFChoN/a2U07TRfuMDs+EqWNlQhcDny+rFg8/ysK9HY=
 github.com/metacensus/library-api v0.71.1-0.20261225080908-04cd88cbc28f h1:ieJAHNiiBeukZjIVEJa5QxE8m6I9aXBrTNcWxdzKCvo=
 github.com/metacensus/library-api v0.71.1-0.20261225080908-04cd88cbc28f/go.mod h1:AFChoN/a2U07TRfuMDs+EqWNlQhcDny+rFg8/ysK9HY=
 github.com/miekg/pkcs11 v1.1.2 h1:/VxmeAX5qU6Q3EwafypogwWbYryHFmF2RpkJmw3m4MQ=
