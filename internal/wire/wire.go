@@ -23,18 +23,19 @@ import (
 )
 
 const (
-	CreateUser   = "CreateUser"
-	EnrollKey    = "EnrollKey"
-	ListKeys     = "ListKeys"
-	Authenticate = "Authenticate"
-	GetUser      = "GetUser"
-	ListUsers    = "ListUsers"
-	CreateTopic  = "CreateTopic"
-	GetTopic     = "GetTopic"
-	ListTopics   = "ListTopics"
-	CreateProp   = "CreateProp"
-	GetProp      = "GetProp"
-	ListProps    = "ListProps"
+	CreateAccount   = "CreateAccount"
+	EnrollKey       = "EnrollKey"
+	ListKeys        = "ListKeys"
+	ListCredentials = "ListCredentials"
+	Authenticate    = "Authenticate"
+	GetUser         = "GetUser"
+	ListUsers       = "ListUsers"
+	CreateTopic     = "CreateTopic"
+	GetTopic        = "GetTopic"
+	ListTopics      = "ListTopics"
+	CreateProp      = "CreateProp"
+	GetProp         = "GetProp"
+	ListProps       = "ListProps"
 
 	CreateProtocolRegistration = "CreateProtocolRegistration"
 	ListProtocolRegistrations  = "ListProtocolRegistrations"
@@ -102,23 +103,23 @@ func DecodeRecords[R proto.Message](b []byte) ([]R, error) {
 	return recs, nil
 }
 
-func EncodeCreateUser(record *v1.UserSigned, publicKey string) ([][]byte, error) {
+func EncodeCreateAccount(record *v1.UserSigned, publicKey, credentialID, userHandle string) ([][]byte, error) {
 	rec, err := Record(record)
 	if err != nil {
 		return nil, err
 	}
-	return [][]byte{rec, []byte(publicKey)}, nil
+	return [][]byte{rec, []byte(publicKey), []byte(credentialID), []byte(userHandle)}, nil
 }
 
-func DecodeCreateUser(args [][]byte) (record *v1.UserSigned, publicKey string, err error) {
-	if err := arity(args, 2); err != nil {
-		return nil, "", err
+func DecodeCreateAccount(args [][]byte) (record *v1.UserSigned, publicKey, credentialID, userHandle string, err error) {
+	if err := arity(args, 4); err != nil {
+		return nil, "", "", "", err
 	}
 	record = &v1.UserSigned{}
 	if err := proto.Unmarshal(args[0], record); err != nil {
-		return nil, "", store.Errf(store.InvalidContent, "wire", fmt.Errorf("record: %w", err))
+		return nil, "", "", "", store.Errf(store.InvalidContent, "wire", fmt.Errorf("record: %w", err))
 	}
-	return record, string(args[1]), nil
+	return record, string(args[1]), string(args[2]), string(args[3]), nil
 }
 
 // EncodeEnrollKey carries an enrolment in EnrollKey's argument order: the

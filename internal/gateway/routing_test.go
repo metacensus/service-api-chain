@@ -23,12 +23,14 @@ func TestRouting(t *testing.T) {
 		channel string
 		method  string
 	}{
-		{name: "CreateUser on the users channel", channel: channels.Users, method: wire.CreateUser,
-			call: func(s store.Store) error { return s.CreateUser(t.Context(), user, "pub") }},
+		{name: "CreateAccount on the users channel", channel: channels.Users, method: wire.CreateAccount,
+			call: func(s store.Store) error { return createAccount(t.Context(), s, user, "pub") }},
 		{name: "EnrollKey on the users channel", channel: channels.Users, method: wire.EnrollKey,
 			call: func(s store.Store) error { return s.EnrollKey(t.Context(), "u1", key, possession) }},
 		{name: "ListKeys on the users channel", channel: channels.Users, method: wire.ListKeys,
 			call: func(s store.Store) error { _, err := s.ListKeys(t.Context(), "u1"); return err }},
+		{name: "ListCredentials on the users channel", channel: channels.Users, method: wire.ListCredentials,
+			call: func(s store.Store) error { _, err := s.(accounts).ListCredentials(t.Context(), "u1"); return err }},
 		{name: "GetUser on the users channel", channel: channels.Users, method: wire.GetUser,
 			call: func(s store.Store) error { _, err := s.GetUser(t.Context(), "u1"); return err }},
 		{name: "GetTopic on the topics channel", channel: channels.Topics, method: wire.GetTopic,
@@ -267,8 +269,8 @@ func TestRouting_MissingChannel(t *testing.T) {
 			}},
 		{name: "GetTopic on the topics channel stays Unavailable", refusal: "evaluate", want: store.Unavailable,
 			call: func(s store.Store) error { _, err := s.GetTopic(t.Context(), topicID); return err }},
-		{name: "CreateUser on the users channel stays unclassified", refusal: "submit", want: "",
-			call: func(s store.Store) error { return s.CreateUser(t.Context(), user, "pub") }},
+		{name: "CreateAccount on the users channel stays unclassified", refusal: "submit", want: "",
+			call: func(s store.Store) error { return createAccount(t.Context(), s, user, "pub") }},
 	}
 	for _, tt := range tests {
 		t.Run("error - "+tt.name, func(t *testing.T) {

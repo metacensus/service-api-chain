@@ -40,12 +40,18 @@ type chainStore struct {
 	provision channels.Provision
 }
 
+// CreateUser is CreateAccount with no passkey credential or user handle, for
+// a library-api whose store.Store declares it.
 func (s *chainStore) CreateUser(ctx context.Context, record *v1.UserSigned, publicKey string) error {
-	args, err := wire.EncodeCreateUser(record, publicKey)
+	return s.CreateAccount(ctx, record, publicKey, "", "")
+}
+
+func (s *chainStore) CreateAccount(ctx context.Context, record *v1.UserSigned, publicKey, credentialID, userHandle string) error {
+	args, err := wire.EncodeCreateAccount(record, publicKey, credentialID, userHandle)
 	if err != nil {
-		return failure(wire.CreateUser, err)
+		return failure(wire.CreateAccount, err)
 	}
-	return s.submit(ctx, on(channels.Users), wire.CreateUser, args)
+	return s.submit(ctx, on(channels.Users), wire.CreateAccount, args)
 }
 
 // EnrollKey binds the key on metacensus.users, where the keys live.
@@ -151,6 +157,11 @@ func (s *chainStore) ListUsers(ctx context.Context) ([]*v1.UserSigned, error) {
 
 func (s *chainStore) ListKeys(ctx context.Context, userID string) ([]*v1.KeySigned, error) {
 	return listRecords[*v1.KeySigned](ctx, s, on(channels.Users), wire.ListKeys, userID)
+}
+
+// ListCredentials reads metacensus.users, where the keys live.
+func (s *chainStore) ListCredentials(ctx context.Context, userID string) (*v1.CredentialList, error) {
+	return getRecord[*v1.CredentialList](ctx, s, on(channels.Users), wire.ListCredentials, userID)
 }
 
 func (s *chainStore) ListTopics(ctx context.Context) ([]*v1.TopicSigned, error) {

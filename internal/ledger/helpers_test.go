@@ -91,6 +91,19 @@ type registrar interface {
 	ListProtocolRegistrations(ctx context.Context, topicID, protocolID string) ([]*v1.ProtocolRegistrationSigned, error)
 }
 
+// accounts is the ledger's account methods, called on the ledger until
+// store.Store declares them.
+type accounts interface {
+	CreateAccount(ctx context.Context, record *v1.UserSigned, publicKey, credentialID, userHandle string) error
+	ListCredentials(ctx context.Context, userID string) (*v1.CredentialList, error)
+}
+
+// credentialID and userHandle are what every person's sign-up carries.
+const (
+	credentialID = "Y3JlZGVudGlhbA"
+	userHandle   = "aGFuZGxl"
+)
+
 func (w *world) invoke(f func(store.Store) error) error {
 	return w.state.Invoke(func(tx *memkv.Tx) error { return f(ledger.New(tx, ledger.Local(tx), policy)) })
 }
@@ -105,7 +118,7 @@ func (w *world) must(f func(store.Store) error) {
 func (w *world) enroll(p *person) {
 	w.t.Helper()
 	w.must(func(s store.Store) error {
-		return s.CreateUser(context.Background(), p.user, p.PublicKey)
+		return s.(accounts).CreateAccount(context.Background(), p.user, p.PublicKey, credentialID, userHandle)
 	})
 }
 

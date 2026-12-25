@@ -174,7 +174,7 @@ func TestImages_Serve(t *testing.T) {
 		interp, sig := me.SignAt(t, appOrigin, user, time.Now())
 		var signedUp v1.Session
 		api.call(http.MethodPost, "/signup", "", &v1.SignUpRequest{
-			Content: user, Interpretation: interp, PublicKey: me.PublicKey, UserSignature: sig,
+			Content: user, Interpretation: interp, PublicKey: me.PublicKey, CredentialId: "Y3JlZGVudGlhbA", UserHandle: "aGFuZGxl", UserSignature: sig,
 		}, &signedUp)
 		if signedUp.GetToken() == "" {
 			t.Fatal("sign-up returned no access token")
