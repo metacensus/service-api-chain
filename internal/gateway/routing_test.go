@@ -29,6 +29,13 @@ func TestRouting(t *testing.T) {
 			call: func(s store.Store) error { return s.EnrollKey(t.Context(), "u1", key, possession) }},
 		{name: "ListKeys on the users channel", channel: channels.Users, method: wire.ListKeys,
 			call: func(s store.Store) error { _, err := s.ListKeys(t.Context(), "u1"); return err }},
+		{name: "CreateKeyRevocation on the users channel", channel: channels.Users, method: wire.CreateKeyRevocation,
+			call: func(s store.Store) error { return s.(*chainStore).CreateKeyRevocation(t.Context(), "u1", revocation) }},
+		{name: "ListKeyRevocations on the users channel", channel: channels.Users, method: wire.ListKeyRevocations,
+			call: func(s store.Store) error {
+				_, err := s.(*chainStore).ListKeyRevocations(t.Context(), "u1")
+				return err
+			}},
 		{name: "GetUser on the users channel", channel: channels.Users, method: wire.GetUser,
 			call: func(s store.Store) error { _, err := s.GetUser(t.Context(), "u1"); return err }},
 		{name: "GetTopic on the topics channel", channel: channels.Topics, method: wire.GetTopic,

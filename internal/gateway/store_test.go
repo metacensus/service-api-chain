@@ -33,6 +33,7 @@ var (
 	user         = &v1.UserSigned{Id: "u1"}
 	key          = &v1.KeySigned{Id: "k1", Content: &v1.Key{UserId: "u1"}}
 	possession   = &v1.Signature{KeyId: "kid"}
+	revocation   = &v1.KeyRevocationSigned{Id: "key-revocation:0192a642-817d-7a3e-a282-d7a282ebd486", Content: &v1.KeyRevocation{KeyIds: []string{"kid"}, UserId: "u1"}}
 	topic        = &v1.TopicSigned{Id: topicID}
 	prop         = &v1.PropSigned{Id: propID, Content: &v1.Prop{TopicId: topicID}}
 	registration = &v1.ProtocolRegistrationSigned{Id: "preg:0192a642-817d-7a3e-a282-d7a282ebd484", Content: &v1.ProtocolRegistration{TopicId: topicID, ProtocolId: protocolID}}
@@ -99,6 +100,16 @@ func TestStore_Writes(t *testing.T) {
 			call:   func(s store.Store) error { return s.EnrollKey(t.Context(), "u1", key, possession) },
 			wantArgs: func(t *testing.T) [][]byte {
 				return [][]byte{[]byte("u1"), mustRecord(t, key), mustRecord(t, possession)}
+			},
+		},
+		{
+			name:   "success - CreateKeyRevocation",
+			method: wire.CreateKeyRevocation,
+			call: func(s store.Store) error {
+				return s.(*chainStore).CreateKeyRevocation(t.Context(), "u1", revocation)
+			},
+			wantArgs: func(t *testing.T) [][]byte {
+				return [][]byte{[]byte("u1"), mustRecord(t, revocation)}
 			},
 		},
 		{
@@ -278,6 +289,10 @@ func runList[R proto.Message](t *testing.T, tt listCase[R]) {
 func TestStore_List(t *testing.T) {
 	runList(t, listCase[*v1.UserSigned]{name: "ListUsers", method: wire.ListUsers, want: []*v1.UserSigned{user, {Id: "u2"}},
 		call: func(s store.Store) ([]*v1.UserSigned, error) { return s.ListUsers(t.Context()) }})
+	runList(t, listCase[*v1.KeyRevocationSigned]{name: "ListKeyRevocations", method: wire.ListKeyRevocations, args: []string{"u1"}, want: []*v1.KeyRevocationSigned{revocation},
+		call: func(s store.Store) ([]*v1.KeyRevocationSigned, error) {
+			return s.(*chainStore).ListKeyRevocations(t.Context(), "u1")
+		}})
 	runList(t, listCase[*v1.TopicSigned]{name: "ListTopics", method: wire.ListTopics, want: []*v1.TopicSigned{topic},
 		call: func(s store.Store) ([]*v1.TopicSigned, error) { return s.ListTopics(t.Context()) }})
 	runList(t, listCase[*v1.PropSigned]{name: "ListProps", method: wire.ListProps, args: []string{topicID}, want: []*v1.PropSigned{prop},

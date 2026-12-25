@@ -171,3 +171,35 @@ func TestLedger_ListKeys(t *testing.T) {
 		})
 	}
 }
+
+// revocationOf drafts the revocation of keys on owner's account, signed by
+// signer and recorded at recorded.
+func revocationOf(t *testing.T, owner, signer *person, recorded time.Time, keys ...*person) *v1.KeyRevocationSigned {
+	t.Helper()
+	content := &v1.KeyRevocation{UserId: owner.user.GetId()}
+	for _, k := range keys {
+		content.KeyIds = append(content.KeyIds, k.KeyID)
+	}
+	interp, sig := signer.SignAt(t, storetest.Origin, content, recorded)
+	return &v1.KeyRevocationSigned{Id: store.NewID(store.KeyRevocationID), Recorded: timestamppb.New(recorded), Content: content, Interpretation: interp, UserSignature: sig}
+}
+
+// A revocation marks each named key's binding with its recorded, beside the
+// record and its id's owner, in bytes every endorsing peer writes alike.
+func TestLedger_CreateKeyRevocation(t *testing.T) {
+	ada, phone := newPerson(t, "ada"), newPerson(t, "phone")
+	w := newWorld(t)
+	w.enroll(ada)
+	record, possession := enrolment(t, ada, ada, phone, store.NewID(store.KeyID), at.AsTime())
+	w.must(func(s store.Store) error { return s.EnrollKey(ctx, ada.user.GetId(), record, possession) })
+
+	revocation := revocationOf(t, ada, ada, at.AsTime(), phone)
+	w.must(func(s store.Store) error {
+		return s.(revoker).CreateKeyRevocation(ctx, ada.user.GetId(), revocation)
+	})
+
+	assertRaw(t, w.raw("key", phone.KeyID), fmt.Sprintf(`{"owner":%q,"publicKey":%q,"revoked":%q}`, ada.user.GetId(), phone.PublicKey, at.AsTime().Format(time.RFC3339Nano)))
+	assertRaw(t, w.raw("key", ada.KeyID), fmt.Sprintf(`{"owner":%q,"publicKey":%q}`, ada.user.GetId(), ada.PublicKey))
+	assertRaw(t, w.raw("revocation", ada.user.GetId(), revocation.GetId()), string(canonical(t, revocation)))
+	assertRaw(t, w.raw("revocationby", revocation.GetId()), fmt.Sprintf(`{"id":%q}`, ada.user.GetId()))
+}
