@@ -171,3 +171,56 @@ func TestLedger_ListKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestLedger_ListCredentials(t *testing.T) {
+	ada, phone, tablet := newPerson(t, "ada"), newPerson(t, "phone"), newPerson(t, "tablet")
+	adaPhone, phonePossession := enrolment(t, ada, ada, phone, store.NewID(store.KeyID), at.AsTime())
+	adaTablet, tabletPossession := enrolment(t, ada, ada, tablet, store.NewID(store.KeyID), at.AsTime().Add(time.Second))
+	signUp := &v1.Credential{CredentialId: credentialID, KeyId: ada.KeyID}
+
+	tests := []struct {
+		name   string
+		given  func(w *world)
+		userID string
+		want   *v1.CredentialList
+		kind   store.Kind
+	}{
+		{name: "error - an unknown id", userID: store.NewID(store.UserID), kind: store.NotFound},
+		{
+			name: "success - an account lists its sign-up credential under its handle", userID: ada.user.GetId(),
+			given: func(w *world) { w.enroll(ada) },
+			want:  &v1.CredentialList{Items: []*v1.Credential{signUp}, UserHandle: userHandle},
+		},
+		{
+			name: "success - enrolled keys follow in recorded order", userID: ada.user.GetId(),
+			given: func(w *world) {
+				w.enroll(ada)
+				// The later-recorded key is enrolled first.
+				w.must(func(s store.Store) error { return s.EnrollKey(ctx, ada.user.GetId(), adaTablet, tabletPossession) })
+				w.must(func(s store.Store) error { return s.EnrollKey(ctx, ada.user.GetId(), adaPhone, phonePossession) })
+			},
+			want: &v1.CredentialList{Items: []*v1.Credential{
+				signUp,
+				{CredentialId: adaPhone.GetContent().GetCredentialId(), KeyId: phone.KeyID},
+				{CredentialId: adaTablet.GetContent().GetCredentialId(), KeyId: tablet.KeyID},
+			}, UserHandle: userHandle},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			if tt.given != nil {
+				tt.given(w)
+			}
+			var got *v1.CredentialList
+			err := w.invoke(func(s store.Store) (err error) {
+				got, err = s.(accounts).ListCredentials(ctx, tt.userID)
+				return err
+			})
+			assertKind(t, err, tt.kind)
+			if tt.kind == "" && !proto.Equal(got, tt.want) {
+				t.Errorf("listed %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
