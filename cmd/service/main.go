@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/metacensus/library-api/go/auth"
 	"github.com/metacensus/library-api/go/service"
 	"github.com/metacensus/library-api/go/signing"
 	"github.com/metacensus/library-api/go/store"
@@ -58,6 +59,8 @@ func serviceConfig(st store.Store, unsigned store.Unsigned, cfg config.Service, 
 		Unsigned:    unsigned,
 		Now:         now,
 		DeviceLinks: devicelinks.New(now, signing.ParticipantPolicy(cfg.AllowedOrigins...)),
+		Sessions:    auth.NewMemorySessionsWith(auth.MemoryConfig{Now: now}),
+		Challenges:  auth.NewMemoryChallenges(auth.ChallengeConfig{Now: now}),
 		Ledger:      true,
 	}
 }

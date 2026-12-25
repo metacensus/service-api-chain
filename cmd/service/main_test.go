@@ -22,6 +22,9 @@ func TestServiceConfig_DeviceLinks(t *testing.T) {
 	if !cfg.Ledger {
 		t.Fatal("Ledger is false: the healthcheck would say this server keeps no ledger")
 	}
+	if cfg.Sessions == nil || cfg.Challenges == nil {
+		t.Fatal("Sessions or Challenges is nil: service.New would panic")
+	}
 	if cfg.Now == nil || !cfg.Now().Equal(now) {
 		t.Fatal("Now is not the shared clock")
 	}

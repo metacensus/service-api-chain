@@ -52,7 +52,7 @@ func TestNetwork_TopicReads(t *testing.T) {
 	enrol := func(name string) member {
 		p := fabrictest.NewPerson(t)
 		u := p.User(t, storetest.Origin, store.NewID(store.UserID), name+"@example.test")
-		if err := s.(userCreator).CreateUser(ctx, u, p.PublicKey); err != nil {
+		if err := s.CreateUser(ctx, u, p.PublicKey); err != nil {
 			t.Fatalf("enrol %s: %v", name, err)
 		}
 		return member{Person: p, id: u.GetId()}
@@ -151,7 +151,7 @@ func TestNetwork_ProtocolRegistrations(t *testing.T) {
 	enrol := func(name string) member {
 		p := fabrictest.NewPerson(t)
 		u := p.User(t, storetest.Origin, store.NewID(store.UserID), name+"@example.test")
-		if err := s.EnrollUser(ctx, u, p.PublicKey, "hash"); err != nil {
+		if err := s.CreateUser(ctx, u, p.PublicKey); err != nil {
 			t.Fatalf("enrol %s: %v", name, err)
 		}
 		return member{Person: p, id: u.GetId()}

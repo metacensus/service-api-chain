@@ -29,7 +29,7 @@ var ctx = context.Background()
 // unholdable is an id no world state can hold in a composite key.
 const unholdable = "bad\x00id"
 
-func TestLedger_EnrollUser(t *testing.T) {
+func TestLedger_CreateUser(t *testing.T) {
 	ada := newPerson(t, "ada")
 	nulUserID := newPerson(t, "nul")
 	nulUserID.user.Id = unholdable
@@ -40,72 +40,22 @@ func TestLedger_EnrollUser(t *testing.T) {
 	nulEmail := newPerson(t, "bob")
 	nulEmail.user.Content.Email = "a\x00b@example.test"
 	nulEmail.user.Interpretation, nulEmail.user.UserSignature = nulEmail.sign(t, nulEmail.user.Content)
-
-	tests := []struct {
-		name string
-		who  *person
-		want store.Kind
-		then func(t *testing.T, w *world)
-	}{
-		{name: "error - email the world state cannot hold", who: nulEmail, want: store.InvalidContent},
-		{name: "error - id the world state cannot hold", who: nulUserID, want: store.InvalidContent},
-		{name: "error - id of another kind", who: topicKindID, want: store.InvalidContent},
-		{name: "error - id that is not a UUIDv7", who: notV7, want: store.InvalidContent},
-		{
-			name: "success - stores the user as canonical JSON, the email and the key as JSON",
-			who:  ada,
-			then: func(t *testing.T, w *world) {
-				id := ada.user.GetId()
-				assertRaw(t, w.raw("user", id), string(canonical(t, ada.user)))
-				assertRaw(t, w.raw("email", "ada@example.test"), fmt.Sprintf(`{"id":%q,"passwordHash":%q}`, id, ada.hash))
-				assertRaw(t, w.raw("key", ada.KeyID), fmt.Sprintf(`{"owner":%q,"publicKey":%q}`, id, ada.PublicKey))
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			w := newWorld(t)
-			err := w.invoke(func(s store.Store) error {
-				return s.(userEnroller).EnrollUser(ctx, tt.who.user, tt.who.PublicKey, tt.who.hash)
-			})
-			assertKind(t, err, tt.want)
-			if tt.then != nil {
-				tt.then(t, w)
-			}
-		})
-	}
-}
-
-// userEnroller is the ledger's EnrollUser, called on the ledger until it
-// leaves store.Store.
-type userEnroller interface {
-	EnrollUser(ctx context.Context, record *v1.UserSigned, publicKey, passwordHash string) error
-}
-
-// userCreator is the ledger's CreateUser, called on the ledger until
-// store.Store declares it.
-type userCreator interface {
-	CreateUser(ctx context.Context, record *v1.UserSigned, publicKey string) error
-}
-
-func TestLedger_CreateUser(t *testing.T) {
-	ada := newPerson(t, "ada")
-	nulUserID := newPerson(t, "nul")
-	nulUserID.user.Id = unholdable
 	again := newPerson(t, "again")
 	again.user.Content.Email = ada.user.Content.Email
 	again.user.Interpretation, again.user.UserSignature = again.sign(t, again.user.Content)
 
 	tests := []struct {
-		name string
-		who  *person
-		want store.Kind
-		then func(t *testing.T, w *world)
+		name   string
+		who    *person
+		want   store.Kind
+		before func(t *testing.T, w *world)
+		then   func(t *testing.T, w *world)
 	}{
+		{name: "error - email the world state cannot hold", who: nulEmail, want: store.InvalidContent},
 		{name: "error - id the world state cannot hold", who: nulUserID, want: store.InvalidContent},
-		{name: "error - email already held", who: again, want: store.AlreadyExists, then: func(t *testing.T, w *world) {
-			w.enroll(ada)
-		}},
+		{name: "error - id of another kind", who: topicKindID, want: store.InvalidContent},
+		{name: "error - id that is not a UUIDv7", who: notV7, want: store.InvalidContent},
+		{name: "error - email already held", who: again, want: store.AlreadyExists, before: func(t *testing.T, w *world) { w.enroll(ada) }},
 		{
 			name: "success - the email record holds the user's id alone",
 			who:  ada,
@@ -114,42 +64,26 @@ func TestLedger_CreateUser(t *testing.T) {
 				assertRaw(t, w.raw("user", id), string(canonical(t, ada.user)))
 				assertRaw(t, w.raw("email", "ada@example.test"), fmt.Sprintf(`{"id":%q}`, id))
 				assertRaw(t, w.raw("key", ada.KeyID), fmt.Sprintf(`{"owner":%q,"publicKey":%q}`, id, ada.PublicKey))
+				// The created user authenticates and writes as an enrolled one does.
+				w.must(func(s store.Store) error {
+					return s.CreateTopic(ctx, id, ada.topic(t, store.NewID(store.TopicID)))
+				})
 			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
-			if tt.want == store.AlreadyExists {
-				tt.then(t, w)
+			if tt.before != nil {
+				tt.before(t, w)
 			}
-			err := w.invoke(func(s store.Store) error { return s.(userCreator).CreateUser(ctx, tt.who.user, tt.who.PublicKey) })
+			err := w.invoke(func(s store.Store) error { return s.CreateUser(ctx, tt.who.user, tt.who.PublicKey) })
 			assertKind(t, err, tt.want)
-			if tt.want == "" && tt.then != nil {
+			if tt.then != nil {
 				tt.then(t, w)
 			}
 		})
 	}
-}
-
-// A created user authenticates and writes as an enrolled one does.
-func TestLedger_CreateUser_thenWrites(t *testing.T) {
-	ada := newPerson(t, "ada")
-	w := newWorld(t)
-	w.must(func(s store.Store) error { return s.(userCreator).CreateUser(ctx, ada.user, ada.PublicKey) })
-	w.must(func(s store.Store) error {
-		return s.CreateTopic(ctx, ada.user.GetId(), ada.topic(t, store.NewID(store.TopicID)))
-	})
-	w.must(func(s store.Store) error {
-		id, hash, err := s.(credentialer).Credential(ctx, "ada@example.test")
-		if err != nil {
-			return err
-		}
-		if id != ada.user.GetId() || hash != "" {
-			return fmt.Errorf("Credential = (%q, %q); want (%q, no hash)", id, hash, ada.user.GetId())
-		}
-		return nil
-	})
 }
 
 func TestLedger_Reads(t *testing.T) {
@@ -157,7 +91,6 @@ func TestLedger_Reads(t *testing.T) {
 		name string
 		read func(s store.Store) error
 	}{
-		{name: "error - Credential email the world state cannot hold", read: func(s store.Store) error { _, _, err := s.(credentialer).Credential(ctx, unholdable); return err }},
 		{name: "error - GetUser id the world state cannot hold", read: func(s store.Store) error { _, err := s.GetUser(ctx, unholdable); return err }},
 		{name: "error - GetTopic id the world state cannot hold", read: func(s store.Store) error { _, err := s.GetTopic(ctx, unholdable); return err }},
 		{name: "error - GetProp topic the world state cannot hold", read: func(s store.Store) error { _, err := s.GetProp(ctx, unholdable, "p"); return err }},
@@ -372,12 +305,8 @@ func TestLedger_BackendFailures(t *testing.T) {
 	}{
 		{name: "error - GetUser over a failing KV", kv: failing, call: func(s store.Store) error { _, err := s.GetUser(ctx, "ada"); return err }},
 		{name: "error - ListUsers over a failing KV", kv: failing, call: func(s store.Store) error { _, err := s.ListUsers(ctx); return err }},
-		{name: "error - CreateUser over a failing KV", kv: failing, call: func(s store.Store) error { return s.(userCreator).CreateUser(ctx, ada.user, ada.PublicKey) }},
+		{name: "error - CreateUser over a failing KV", kv: failing, call: func(s store.Store) error { return s.CreateUser(ctx, ada.user, ada.PublicKey) }},
 		{name: "error - GetUser over a stored record that is not the contract's JSON", kv: corrupt("user", "ada"), call: func(s store.Store) error { _, err := s.GetUser(ctx, "ada"); return err }},
-		{name: "error - Credential over a stored email record that is not JSON", kv: corrupt("email", "ada@example.test"), call: func(s store.Store) error {
-			_, _, err := s.(credentialer).Credential(ctx, "ada@example.test")
-			return err
-		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -22,40 +22,6 @@ func topic() *v1.TopicSigned {
 	}
 }
 
-func TestEnrollUser(t *testing.T) {
-	user := &v1.UserSigned{Id: "u1", Content: &v1.User{Email: "a@b.c"}}
-	good, err := EncodeEnrollUser(user, "pk", "hash")
-	if err != nil {
-		t.Fatal(err)
-	}
-	tests := []struct {
-		name    string
-		args    [][]byte
-		wantErr bool
-	}{
-		{name: "success - round trip", args: good},
-		{name: "error - too few arguments", args: good[:2], wantErr: true},
-		{name: "error - record is not proto", args: [][]byte{{0xff}, good[1], good[2]}, wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			rec, pk, hash, err := DecodeEnrollUser(tt.args)
-			if tt.wantErr {
-				if got := store.KindOf(err); got != store.InvalidContent {
-					t.Fatalf("err = %v (Kind %q); want Kind %q", err, got, store.InvalidContent)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !proto.Equal(rec, user) || pk != "pk" || hash != "hash" {
-				t.Fatalf("got (%v, %q, %q); want (%v, pk, hash)", rec, pk, hash, user)
-			}
-		})
-	}
-}
-
 func TestCreateUser(t *testing.T) {
 	user := &v1.UserSigned{Id: "u1", Content: &v1.User{Email: "a@b.c"}}
 	good, err := EncodeCreateUser(user, "pk")
@@ -266,7 +232,7 @@ func TestParseKind(t *testing.T) {
 		want store.Kind
 	}{
 		{name: "success - bare message", msg: ErrorMessage(store.Errf(store.NotFound, "GetUser", nil)), want: store.NotFound},
-		{name: "success - wrapped by the peer", msg: "chaincode response 500, " + ErrorMessage(store.Errf(store.AlreadyExists, "EnrollUser", nil)), want: store.AlreadyExists},
+		{name: "success - wrapped by the peer", msg: "chaincode response 500, " + ErrorMessage(store.Errf(store.AlreadyExists, "CreateUser", nil)), want: store.AlreadyExists},
 		{name: "success - Kind wrapped before encoding", msg: ErrorMessage(fmt.Errorf("outer: %w", store.Errf(store.Unauthenticated, "SetVote", nil))), want: store.Unauthenticated},
 		{name: "error - un-Kinded error", msg: "chaincode response 500, " + ErrorMessage(errors.New("state database unavailable"))},
 		{name: "error - no prefix", msg: "chaincode response 500, boom"},
