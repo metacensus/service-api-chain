@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     tags:
-      # Must match scripts/version.sh's VERSION_REGEX.
+      # Must match RELEASE_VERSION_REGEX in metacensus/skills' make/release.mk.
       - 'v[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
