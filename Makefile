@@ -1,6 +1,6 @@
-.PHONY: help build test test-race test-integration test-artifact \
-        fmt fmt-check vet tidy-check golangci lint check docker-build docker-build-chaincode \
-        release latest api-check
+.PHONY: build test test-race test-integration test-artifact \
+	fmt fmt-check vet tidy-check golangci lint check docker-build docker-build-chaincode \
+	api-check shared release-guard
 
 .DEFAULT_GOAL := help
 
@@ -21,8 +21,19 @@ export GOWORK := off
 # built with an older Go refuses a newer module, and CI must agree with a laptop.
 GOLANGCI_LINT := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 
-help:
-	@awk -F' — ' '/^## /{ sub(/^## /, ""); printf "  make %-22s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+# help, latest and release come from metacensus/skills' make/release.mk
+# at this commit; make fetches it into the gitignored .shared/ when it is missing.
+SHARED_REF      := 7e91843ab5a55d55c1b59f9fd2898996aa083c40
+SHARED          := .shared/$(SHARED_REF)
+HOOKS_DIR       :=
+RELEASE_CONFIRM := About to tag and push $$TAG, which publishes both images.
+-include $(SHARED)/release.mk
+
+## shared — fetch the shared make fragment at SHARED_REF
+shared: $(SHARED)/release.mk
+
+$(SHARED)/release.mk:
+	mkdir -p $(@D) && curl -fsSL https://raw.githubusercontent.com/metacensus/skills/$(SHARED_REF)/make/release.mk -o $@.tmp && mv $@.tmp $@
 
 ## build — compile both binaries into bin/
 build:
@@ -85,7 +96,7 @@ golangci:
 lint: fmt-check vet tidy-check golangci
 
 ## check — lint, race tests and both integration suites
-check: lint test-race test-integration test-artifact
+check: shared lint test-race test-integration test-artifact
 
 ## docker-build — build the API image for this machine's arch
 docker-build:
@@ -95,18 +106,12 @@ docker-build:
 docker-build-chaincode:
 	docker build --target chaincode -t $(CHAINCODE):$(IMAGE_TAG) .
 
-## release — refuse an unreleased metacensus/library-api, then tag and push VERSION=x.y.z or the next TYPE=major|minor|patch; prompts unless YES=1
-release:
+## release-guard — refuse a release while go.mod requires an unreleased metacensus/library-api, the tree is dirty, or HEAD is off origin/main
+release-guard:
 	@set -e; \
-	VERSION=$$(./scripts/version.sh "$(VERSION)" "$(TYPE)"); \
-	TAG="v$$VERSION"; \
 	API=$$(GOWORK=off go list -m -f '{{.Version}}{{with .Replace}} => {{.Path}} {{.Version}}{{end}}' github.com/metacensus/library-api); \
 	if printf '%s' "$$API" | grep -Eq '[0-9]{14}-[0-9a-f]{12}|=>'; then \
 		echo "Error: go.mod requires github.com/metacensus/library-api $$API, not a release; refusing to tag"; \
-		exit 1; \
-	fi; \
-	if git ls-remote --exit-code --tags origin "refs/tags/$$TAG" >/dev/null 2>&1; then \
-		echo "Error: Tag $$TAG already exists on origin"; \
 		exit 1; \
 	fi; \
 	if [ -n "$$(git status --porcelain)" ]; then \
@@ -117,21 +122,4 @@ release:
 	if ! git merge-base --is-ancestor HEAD origin/main; then \
 		echo "Error: HEAD is not on origin/main; refusing to tag"; \
 		exit 1; \
-	fi; \
-	echo "About to tag and push $$TAG, which publishes both images."; \
-	if [ "$(YES)" != "1" ]; then \
-		if [ -t 0 ]; then \
-			printf "Proceed? [y/N] "; read -r reply; \
-			case "$$reply" in y|Y|yes|YES) ;; *) echo "Aborted."; exit 1;; esac; \
-		else \
-			echo "Refusing to release non-interactively; pass YES=1 if you mean it."; \
-			exit 1; \
-		fi; \
-	fi; \
-	git tag -a "$$TAG" -m "Release $$VERSION" && \
-	git push origin "$$TAG" && \
-	echo "Released: $$TAG"
-
-## latest — print the most recent version tag
-latest:
-	@bash -c '. scripts/version.sh && v=$$(get_latest_version) && [ -n "$$v" ] && echo v$$v || true'
+	fi

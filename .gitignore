@@ -3,3 +3,6 @@
 
 # Per-developer Claude Code settings.
 .claude/settings.local.json
+
+# The shared make fragment, which the Makefile fetches at SHARED_REF.
+/.shared/
