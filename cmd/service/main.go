@@ -50,9 +50,8 @@ func run(logger *slog.Logger) error {
 }
 
 // serviceConfig takes the unsigned store apart from the store, so the
-// publication and paper routes are served whatever st is. It holds device
-// links, sessions and login challenges in this process's memory, on the clock
-// the service stamps with, and device links to the policy the chaincode holds a
+// publication and paper routes are served whatever st is. It holds device links in this process's memory, read against the
+// clock the service stamps with and held to the policy the chaincode holds a
 // user's signature to.
 func serviceConfig(st store.Store, unsigned store.Unsigned, cfg config.Service, now func() time.Time) service.Config {
 	return service.Config{

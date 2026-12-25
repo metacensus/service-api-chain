@@ -45,18 +45,17 @@ func TestLedger_CreateUser(t *testing.T) {
 	again.user.Interpretation, again.user.UserSignature = again.sign(t, again.user.Content)
 
 	tests := []struct {
-		name string
-		who  *person
-		want store.Kind
-		then func(t *testing.T, w *world)
+		name   string
+		who    *person
+		want   store.Kind
+		before func(t *testing.T, w *world)
+		then   func(t *testing.T, w *world)
 	}{
 		{name: "error - email the world state cannot hold", who: nulEmail, want: store.InvalidContent},
 		{name: "error - id the world state cannot hold", who: nulUserID, want: store.InvalidContent},
 		{name: "error - id of another kind", who: topicKindID, want: store.InvalidContent},
 		{name: "error - id that is not a UUIDv7", who: notV7, want: store.InvalidContent},
-		{name: "error - email already held", who: again, want: store.AlreadyExists, then: func(t *testing.T, w *world) {
-			w.enroll(ada)
-		}},
+		{name: "error - email already held", who: again, want: store.AlreadyExists, before: func(t *testing.T, w *world) { w.enroll(ada) }},
 		{
 			name: "success - the email record holds the user's id alone",
 			who:  ada,
@@ -65,32 +64,26 @@ func TestLedger_CreateUser(t *testing.T) {
 				assertRaw(t, w.raw("user", id), string(canonical(t, ada.user)))
 				assertRaw(t, w.raw("email", "ada@example.test"), fmt.Sprintf(`{"id":%q}`, id))
 				assertRaw(t, w.raw("key", ada.KeyID), fmt.Sprintf(`{"owner":%q,"publicKey":%q}`, id, ada.PublicKey))
+				// The created user authenticates and writes as an enrolled one does.
+				w.must(func(s store.Store) error {
+					return s.CreateTopic(ctx, id, ada.topic(t, store.NewID(store.TopicID)))
+				})
 			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
-			if tt.want == store.AlreadyExists {
-				tt.then(t, w)
+			if tt.before != nil {
+				tt.before(t, w)
 			}
 			err := w.invoke(func(s store.Store) error { return s.CreateUser(ctx, tt.who.user, tt.who.PublicKey) })
 			assertKind(t, err, tt.want)
-			if tt.want == "" && tt.then != nil {
+			if tt.then != nil {
 				tt.then(t, w)
 			}
 		})
 	}
-}
-
-// A created user authenticates and writes as an enrolled one does.
-func TestLedger_CreateUser_thenWrites(t *testing.T) {
-	ada := newPerson(t, "ada")
-	w := newWorld(t)
-	w.must(func(s store.Store) error { return s.CreateUser(ctx, ada.user, ada.PublicKey) })
-	w.must(func(s store.Store) error {
-		return s.CreateTopic(ctx, ada.user.GetId(), ada.topic(t, store.NewID(store.TopicID)))
-	})
 }
 
 func TestLedger_Reads(t *testing.T) {

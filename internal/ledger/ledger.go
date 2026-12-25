@@ -63,7 +63,8 @@ const (
 
 // heldBy indexes an identifier, under its scheme's object type, to the
 // publication or version holding it, a (topic, publication) pair to the
-// paper including it, and an enrolled key's record id to its owner.
+// paper including it, an enrolled key's record id to its owner, and a created
+// user's email to the user.
 type heldBy struct {
 	ID string `json:"id"`
 }
@@ -335,8 +336,7 @@ func (l *ledger) verifies(o op, pub *ecdsa.PublicKey, content proto.Message, int
 	return nil
 }
 
-// CreateUser writes the user, its email record, which holds the user's id, and
-// its sign-up key.
+// CreateUser binds the sign-up key as EnrollKey does.
 func (l *ledger) CreateUser(_ context.Context, record *v1.UserSigned, publicKey string) error {
 	const o = op("CreateUser")
 	if err := validID(o, store.UserID, record.GetId()); err != nil {

@@ -102,8 +102,6 @@ func DecodeRecords[R proto.Message](b []byte) ([]R, error) {
 	return recs, nil
 }
 
-// EncodeCreateUser carries a sign-up in CreateUser's argument order: the
-// record and the public key.
 func EncodeCreateUser(record *v1.UserSigned, publicKey string) ([][]byte, error) {
 	rec, err := Record(record)
 	if err != nil {
