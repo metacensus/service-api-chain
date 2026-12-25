@@ -72,6 +72,8 @@ github.com/magiconair/properties v1.18.12 h1:sT9zQpvTB3B4gzrX0tmZNTEaGyg8Zw55MFY
 github.com/magiconair/properties v1.18.12/go.mod h1:Dhd985XPs7jluiymwWYZ0G4Z61jb3vdS329zhj2hYo0=
 github.com/metacensus/library-api v0.68.0 h1:PEUomGa3pc+mXlrkd76PGPlHL2zGL5MXwFibgM9CH1g=
 github.com/metacensus/library-api v0.68.0/go.mod h1:AFChoN/a2U07TRfuMDs+EqWNlQhcDny+rFg8/ysK9HY=
+github.com/metacensus/library-api v0.71.1-0.20261225080908-04cd88cbc28f h1:ieJAHNiiBeukZjIVEJa5QxE8m6I9aXBrTNcWxdzKCvo=
+github.com/metacensus/library-api v0.71.1-0.20261225080908-04cd88cbc28f/go.mod h1:AFChoN/a2U07TRfuMDs+EqWNlQhcDny+rFg8/ysK9HY=
 github.com/miekg/pkcs11 v1.1.2 h1:/VxmeAX5qU6Q3EwafypogwWbYryHFmF2RpkJmw3m4MQ=
 github.com/miekg/pkcs11 v1.1.2/go.mod h1:XsNlhZGX73bx86s2hdc/FuaLm2CPZJemRLMA+WTFxgs=
 github.com/moby/docker-image-spec v1.3.1 h1:jMKff3w6PgbfSa69GfNg+zN/XLhfXJGnEx3Nl2EsFP0=

@@ -112,8 +112,6 @@ func (s *chainStore) GetTopic(ctx context.Context, id string) (*v1.TopicSigned, 
 	return getRecord[*v1.TopicSigned](ctx, s, on(channels.Topics), wire.GetTopic, id)
 }
 
-// CreateProtocolRegistration and ListProtocolRegistrations are not yet on
-// store.Store, so nothing asserts the interface for them.
 func (s *chainStore) CreateProtocolRegistration(ctx context.Context, callerID string, record *v1.ProtocolRegistrationSigned) error {
 	return s.write(ctx, onTopic(record.GetContent().GetTopicId()), wire.CreateProtocolRegistration, callerID, record)
 }
