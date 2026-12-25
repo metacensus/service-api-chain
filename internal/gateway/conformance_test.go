@@ -205,20 +205,22 @@ func TestNetwork_Authenticate(t *testing.T) {
 func TestNetwork_KeyRevocation(t *testing.T) {
 	n := newNetwork()
 	s := newStore(n.contract, n.create).(*chainStore)
-	ada, phone := fabrictest.NewPerson(t), fabrictest.NewPerson(t)
+	ada, phone, tablet := fabrictest.NewPerson(t), fabrictest.NewPerson(t), fabrictest.NewPerson(t)
 	adaID := store.NewID(store.UserID)
 	if err := s.CreateUser(t.Context(), ada.User(t, storetest.Origin, adaID, "ada@example.invalid"), ada.PublicKey); err != nil {
 		t.Fatal(err)
 	}
-	enrolled := &v1.Key{PublicKey: phone.PublicKey, CredentialId: "phone", UserId: adaID}
-	interp, sig := ada.Sign(t, storetest.Origin, enrolled)
-	_, possession := phone.Sign(t, storetest.Origin, enrolled)
-	key := &v1.KeySigned{Id: store.NewID(store.KeyID), Recorded: sig.GetTime(), Content: enrolled, Interpretation: interp, UserSignature: sig}
-	if err := s.EnrollKey(t.Context(), adaID, key, possession); err != nil {
-		t.Fatal(err)
+	for _, device := range []fabrictest.Person{phone, tablet} {
+		enrolled := &v1.Key{PublicKey: device.PublicKey, CredentialId: device.KeyID, UserId: adaID}
+		interp, sig := ada.Sign(t, storetest.Origin, enrolled)
+		_, possession := device.Sign(t, storetest.Origin, enrolled)
+		key := &v1.KeySigned{Id: store.NewID(store.KeyID), Recorded: sig.GetTime(), Content: enrolled, Interpretation: interp, UserSignature: sig}
+		if err := s.EnrollKey(t.Context(), adaID, key, possession); err != nil {
+			t.Fatal(err)
+		}
 	}
 	revoked := &v1.KeyRevocation{KeyIds: []string{phone.KeyID}, UserId: adaID}
-	interp, sig = ada.Sign(t, storetest.Origin, revoked)
+	interp, sig := ada.Sign(t, storetest.Origin, revoked)
 	if err := s.CreateKeyRevocation(t.Context(), adaID, &v1.KeyRevocationSigned{Id: store.NewID(store.KeyRevocationID), Recorded: sig.GetTime(), Content: revoked, Interpretation: interp, UserSignature: sig}); err != nil {
 		t.Fatal(err)
 	}

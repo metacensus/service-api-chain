@@ -461,9 +461,9 @@ func (l *ledger) ListKeys(_ context.Context, userID string) ([]*v1.KeySigned, er
 // Authenticate returns the owner of the first of keyIDs that is enrolled,
 // when that key is live and assertion stands as a login under challenge. It
 // writes nothing. No enrolled key, a revoked one and an assertion that fails
-// answer with the same Kind, Unauthenticated; the cause stays in logs. It runs on metacensus.users, so it
-// reads keys from its own world state and not through the cross-channel
-// registry.
+// answer with the same Kind, Unauthenticated; the cause stays in logs. It
+// runs on metacensus.users, so it reads keys from its own world state and not
+// through the cross-channel registry.
 func (l *ledger) Authenticate(_ context.Context, keyIDs []string, challenge []byte, assertion *v1.Signature_Assertion) (string, error) {
 	const o = op("Authenticate")
 	keys := Local(l.kv)
@@ -504,6 +504,10 @@ func (l *ledger) CreateKeyRevocation(_ context.Context, callerID string, record 
 	if err := validID(o, store.KeyRevocationID, record.GetId()); err != nil {
 		return err
 	}
+	// Key.Revoked's zero is a live key, so no revocation is recorded at it.
+	if record.GetRecorded().AsTime().IsZero() {
+		return o.kind(store.InvalidContent, errors.New("recorded is the zero time"))
+	}
 	named := c.GetKeyIds()
 	if len(named) == 0 || c.GetUserId() != callerID {
 		return o.kind(store.InvalidContent, nil)
@@ -523,8 +527,9 @@ func (l *ledger) CreateKeyRevocation(_ context.Context, callerID string, record 
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(live, func(keyID string) bool { return !slices.Contains(named, keyID) }) {
-		return o.kind(store.InvalidContent, errors.New("the revocation would leave the account no live key"))
+	kept := slices.DeleteFunc(live, func(keyID string) bool { return slices.Contains(named, keyID) })
+	if len(kept) < keptLiveKeys {
+		return o.kind(store.InvalidContent, fmt.Errorf("the revocation would leave the account %d live keys, fewer than %d", len(kept), keptLiveKeys))
 	}
 	if slices.ContainsFunc(bound, func(k Key) bool { return !k.live() }) {
 		return o.kind(store.AlreadyExists, errors.New("a named key is already revoked"))
@@ -559,6 +564,9 @@ func (l *ledger) CreateKeyRevocation(_ context.Context, callerID string, record 
 	}
 	return nil
 }
+
+// keptLiveKeys is how many live keys an account keeps through a revocation.
+const keptLiveKeys = 2
 
 // liveKeys is the key ids of userID's account that are not revoked: its
 // sign-up key, then each key it enrolled.
