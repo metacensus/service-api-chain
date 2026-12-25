@@ -34,13 +34,6 @@ var (
 	perTopicUnsigned store.Unsigned
 )
 
-// registrations is the protocol registrations the gateway serves until
-// store.Store declares them.
-type registrations interface {
-	CreateProtocolRegistration(ctx context.Context, callerID string, record *v1.ProtocolRegistrationSigned) error
-	ListProtocolRegistrations(ctx context.Context, topicID, protocolID string) ([]*v1.ProtocolRegistrationSigned, error)
-}
-
 func TestMain(m *testing.M) {
 	os.Exit(run(m))
 }
@@ -125,7 +118,7 @@ func TestStore_NoSuchChannel(t *testing.T) {
 		}
 	})
 	t.Run("error - ListProtocolRegistrations is NotFound", func(t *testing.T) {
-		_, err := perTopic.(registrations).ListProtocolRegistrations(ctx, topicID, store.NewID(store.ProtocolID))
+		_, err := perTopic.ListProtocolRegistrations(ctx, topicID, store.NewID(store.ProtocolID))
 		if store.KindOf(err) != store.NotFound {
 			t.Errorf("Kind = %q, want NotFound: %v", store.KindOf(err), err)
 		}
@@ -135,7 +128,7 @@ func TestStore_NoSuchChannel(t *testing.T) {
 		content := &v1.ProtocolRegistration{TopicId: topicID, ProtocolId: store.NewID(store.ProtocolID)}
 		interp, sig := p.Sign(t, storetest.Origin, content)
 		rec := &v1.ProtocolRegistrationSigned{Id: store.NewID(store.ProtocolRegistrationID), AuthorId: "user:nobody", Content: content, Interpretation: interp, UserSignature: sig}
-		err := perTopic.(registrations).CreateProtocolRegistration(ctx, "user:nobody", rec)
+		err := perTopic.CreateProtocolRegistration(ctx, "user:nobody", rec)
 		if store.KindOf(err) != store.InvalidContent {
 			t.Errorf("Kind = %q, want InvalidContent: %v", store.KindOf(err), err)
 		}

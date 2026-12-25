@@ -84,13 +84,6 @@ type world struct {
 
 func newWorld(t *testing.T) *world { return &world{t: t, state: memkv.New()} }
 
-// registrar is the ledger's protocol registrations, called on the ledger until
-// store.Store declares them.
-type registrar interface {
-	CreateProtocolRegistration(ctx context.Context, callerID string, record *v1.ProtocolRegistrationSigned) error
-	ListProtocolRegistrations(ctx context.Context, topicID, protocolID string) ([]*v1.ProtocolRegistrationSigned, error)
-}
-
 func (w *world) invoke(f func(store.Store) error) error {
 	return w.state.Invoke(func(tx *memkv.Tx) error { return f(ledger.New(tx, ledger.Local(tx), policy)) })
 }
@@ -167,11 +160,4 @@ func (failingKV) Get(string) ([]byte, error) { return nil, errBackend }
 func (failingKV) Put(string, []byte) error   { return errBackend }
 func (failingKV) Scan(string, ...string) (iter.Seq2[[]byte, error], error) {
 	return nil, errBackend
-}
-
-// revoker is the ledger's key revocations, called on the ledger until
-// store.Store declares them.
-type revoker interface {
-	CreateKeyRevocation(ctx context.Context, callerID string, record *v1.KeyRevocationSigned) error
-	ListKeyRevocations(ctx context.Context, userID string) ([]*v1.KeyRevocationSigned, error)
 }

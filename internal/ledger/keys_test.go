@@ -221,7 +221,7 @@ func TestLedger_CreateKeyRevocation(t *testing.T) {
 			}
 			revocation := revocationOf(t, ada, ada, tt.recorded, phone)
 			err := w.invoke(func(s store.Store) error {
-				return s.(revoker).CreateKeyRevocation(ctx, ada.user.GetId(), revocation)
+				return s.CreateKeyRevocation(ctx, ada.user.GetId(), revocation)
 			})
 			assertKind(t, err, tt.want)
 			tt.then(t, w, revocation)
