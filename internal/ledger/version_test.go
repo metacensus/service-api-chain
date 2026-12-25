@@ -17,7 +17,7 @@ type versions interface {
 	ListPublicationVersions(ctx context.Context, publicationID string) ([]*v1.PublicationVersion, error)
 }
 
-// newVersionID mints a version id, of the kind `store.VersionID` names.
+// newVersionID mints a version id, of the kind `store.PublicationVersionID` names.
 func newVersionID() string {
 	return "version:" + strings.SplitN(store.NewID(store.PublicationID), ":", 2)[1]
 }
