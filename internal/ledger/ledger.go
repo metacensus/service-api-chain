@@ -41,12 +41,13 @@ type KV interface {
 }
 
 const (
-	userType  = "user"
-	emailType = "email"
-	keyType   = "key"
-	topicType = "topic"
-	propType  = "prop"
-	voteType  = "vote"
+	userType    = "user"
+	emailType   = "email"
+	keyType     = "key"
+	accountType = "account"
+	topicType   = "topic"
+	propType    = "prop"
+	voteType    = "vote"
 
 	registrationType = "registration"
 	registrationOf   = "registrationof"  // (registration) → heldBy its protocol, across every topic
@@ -73,6 +74,14 @@ const (
 // owner, and a created user's email to the user.
 type heldBy struct {
 	ID string `json:"id"`
+}
+
+// accountRecord is what sign-up keeps of an account's passkey beside its
+// user: the sign-up key, the passkey holding it, and the account's user handle.
+type accountRecord struct {
+	KeyID        string `json:"keyId"`
+	CredentialID string `json:"credentialId"`
+	UserHandle   string `json:"userHandle"`
 }
 
 // Key is a bound key: the account it belongs to, its public key, and the
@@ -352,9 +361,16 @@ func (l *ledger) verifies(o op, pub *ecdsa.PublicKey, content proto.Message, int
 	return nil
 }
 
-// CreateUser binds the sign-up key as EnrollKey does.
-func (l *ledger) CreateUser(_ context.Context, record *v1.UserSigned, publicKey string) error {
-	const o = op("CreateUser")
+// CreateUser is CreateAccount with no passkey credential or user handle, for
+// a library-api whose store.Store declares it.
+func (l *ledger) CreateUser(ctx context.Context, record *v1.UserSigned, publicKey string) error {
+	return l.CreateAccount(ctx, record, publicKey, "", "")
+}
+
+// CreateAccount binds the sign-up key as EnrollKey does, and keeps its passkey
+// credential and the account's user handle for ListCredentials.
+func (l *ledger) CreateAccount(_ context.Context, record *v1.UserSigned, publicKey, credentialID, userHandle string) error {
+	const o = op("CreateAccount")
 	if err := validID(o, store.UserID, record.GetId()); err != nil {
 		return err
 	}
@@ -378,6 +394,10 @@ func (l *ledger) CreateUser(_ context.Context, record *v1.UserSigned, publicKey 
 	if err != nil {
 		return err
 	}
+	accountKey, err := l.key(o, accountType, record.GetId())
+	if err != nil {
+		return err
+	}
 	for _, k := range []string{emailKey, userKey, keyKey} {
 		if err := l.free(o, k); err != nil {
 			return err
@@ -389,11 +409,14 @@ func (l *ledger) CreateUser(_ context.Context, record *v1.UserSigned, publicKey 
 	if err := l.put(o, emailKey, heldBy{ID: record.GetId()}); err != nil {
 		return err
 	}
+	if err := l.put(o, accountKey, accountRecord{KeyID: sig.GetKeyId(), CredentialID: credentialID, UserHandle: userHandle}); err != nil {
+		return err
+	}
 	return l.put(o, keyKey, Key{Owner: record.GetId(), PublicKey: publicKey})
 }
 
 // EnrollKey binds the key of record to callerID's account in the registry
-// CreateUser binds the sign-up key in, so Authenticate and every later write
+// CreateAccount binds the sign-up key in, so Authenticate and every later write
 // resolve it at once, and keeps the record for ListKeys. It runs on
 // metacensus.users, so it reads keys from its own world state and not through
 // the cross-channel registry.
@@ -456,6 +479,59 @@ func (l *ledger) ListKeys(_ context.Context, userID string) ([]*v1.KeySigned, er
 		return a.GetRecorded().AsTime().Compare(b.GetRecorded().AsTime())
 	})
 	return keys, nil
+}
+
+// ListCredentials returns the sign-up key's credential, then each enrolled
+// key's in ListKeys' order, with the user handle CreateAccount kept. A revoked
+// key is left out, the sign-up key included.
+func (l *ledger) ListCredentials(ctx context.Context, userID string) (*v1.CredentialList, error) {
+	const o = op("ListCredentials")
+	accountKey, err := l.kv.Key(accountType, userID)
+	if err != nil {
+		return nil, o.kind(store.NotFound, err) // an id the world state cannot hold names no user
+	}
+	var a accountRecord
+	found, err := l.load(o, accountKey, &a)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, o.kind(store.NotFound, nil)
+	}
+	keys, err := l.ListKeys(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	registry := Local(l.kv)
+	live := func(keyID string) (bool, error) {
+		key, found, err := registry.Key(keyID)
+		if err != nil {
+			return false, o.wrap(err)
+		}
+		return found && key.live(), nil
+	}
+	out := &v1.CredentialList{UserHandle: a.UserHandle}
+	if ok, err := live(a.KeyID); err != nil {
+		return nil, err
+	} else if ok {
+		out.Items = append(out.Items, &v1.Credential{CredentialId: a.CredentialID, KeyId: a.KeyID})
+	}
+	for _, k := range keys {
+		pub, err := signing.DecodePublicKey(k.GetContent().GetPublicKey())
+		if err != nil {
+			return nil, o.wrap(err)
+		}
+		keyID, err := signing.KeyID(pub)
+		if err != nil {
+			return nil, o.wrap(err)
+		}
+		if ok, err := live(keyID); err != nil {
+			return nil, err
+		} else if ok {
+			out.Items = append(out.Items, &v1.Credential{CredentialId: k.GetContent().GetCredentialId(), KeyId: keyID})
+		}
+	}
+	return out, nil
 }
 
 // Authenticate returns the owner of the first of keyIDs that is enrolled,

@@ -87,11 +87,11 @@ func TestStore_Writes(t *testing.T) {
 		wantArgs func(t *testing.T) [][]byte
 	}{
 		{
-			name:   "success - CreateUser",
-			method: wire.CreateUser,
-			call:   func(s store.Store) error { return s.CreateUser(t.Context(), user, "pub") },
+			name:   "success - CreateAccount",
+			method: wire.CreateAccount,
+			call:   func(s store.Store) error { return createAccount(t.Context(), s, user, "pub") },
 			wantArgs: func(t *testing.T) [][]byte {
-				return [][]byte{mustRecord(t, user), []byte("pub")}
+				return [][]byte{mustRecord(t, user), []byte("pub"), []byte("Y3JlZGVudGlhbA"), []byte("aGFuZGxl")}
 			},
 		},
 		{
@@ -315,7 +315,7 @@ func TestNetwork_Papers(t *testing.T) {
 	ctx := t.Context()
 	p := fabrictest.NewPerson(t)
 	u := p.User(t, storetest.Origin, store.NewID(store.UserID), "ada@example.test")
-	if err := cs.CreateUser(ctx, u, p.PublicKey); err != nil {
+	if err := createAccount(ctx, cs, u, p.PublicKey); err != nil {
 		t.Fatal(err)
 	}
 	ada := member{Person: p, id: u.GetId()}

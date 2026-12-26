@@ -19,12 +19,12 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 	ctx := context.Background() // the ledger never blocks; there is nothing to cancel
 	s := ledger.New(kv, registry, policy)
 	switch fn {
-	case wire.CreateUser:
-		record, publicKey, err := wire.DecodeCreateUser(args)
+	case wire.CreateAccount:
+		record, publicKey, credentialID, userHandle, err := wire.DecodeCreateAccount(args)
 		if err != nil {
 			return nil, err
 		}
-		return nil, s.CreateUser(ctx, record, publicKey)
+		return nil, s.CreateAccount(ctx, record, publicKey, credentialID, userHandle)
 	case wire.EnrollKey:
 		callerID, record, possession, err := wire.DecodeEnrollKey(args)
 		if err != nil {
@@ -85,6 +85,8 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		return list(args, 0, func([]string) ([]*v1.UserSigned, error) { return s.ListUsers(ctx) })
 	case wire.ListKeys:
 		return list(args, 1, func(a []string) ([]*v1.KeySigned, error) { return s.ListKeys(ctx, a[0]) })
+	case wire.ListCredentials:
+		return get(args, 1, func(a []string) (*v1.CredentialList, error) { return s.ListCredentials(ctx, a[0]) })
 	case wire.ListKeyRevocations:
 		return list(args, 1, func(a []string) ([]*v1.KeyRevocationSigned, error) { return s.ListKeyRevocations(ctx, a[0]) })
 	case wire.ListTopics:

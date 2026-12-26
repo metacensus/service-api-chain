@@ -159,7 +159,7 @@ func TestStore_Conflict(t *testing.T) {
 			<-start
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
-			errs[i] = perTopic.CreateUser(ctx, user, p.PublicKey)
+			errs[i] = createAccount(ctx, perTopic, user, p.PublicKey)
 		})
 	}
 	close(start)
@@ -197,7 +197,7 @@ func TestStore_TopicReads(t *testing.T) {
 	enrol := func(email string) (fabrictest.Person, string) {
 		p := fabrictest.NewPerson(t)
 		u := p.User(t, storetest.Origin, store.NewID(store.UserID), fabrictest.Unique(email)+"@"+storetest.RPID)
-		if err := perTopic.CreateUser(ctx, u, p.PublicKey); err != nil {
+		if err := createAccount(ctx, perTopic, u, p.PublicKey); err != nil {
 			t.Fatalf("enrol: %v", err)
 		}
 		return p, u.GetId()
@@ -328,7 +328,7 @@ func TestStore_AuthenticateEnrolledKey(t *testing.T) {
 
 	ada, phone := fabrictest.NewPerson(t), fabrictest.NewPerson(t)
 	user := ada.User(t, storetest.Origin, store.NewID(store.UserID), fabrictest.Unique("ada")+"@"+storetest.RPID)
-	if err := perTopic.CreateUser(ctx, user, ada.PublicKey); err != nil {
+	if err := createAccount(ctx, perTopic, user, ada.PublicKey); err != nil {
 		t.Fatalf("enrol: %v", err)
 	}
 	login := func(who fabrictest.Person) (string, error) {
@@ -350,4 +350,12 @@ func TestStore_AuthenticateEnrolledKey(t *testing.T) {
 	if got, err := login(phone); err != nil || got != user.GetId() {
 		t.Fatalf("enrolled key: got (%q, %v), want %q", got, err, user.GetId())
 	}
+}
+
+// createAccount signs record up on s with a passkey credential and user
+// handle, as the in-package tests' createAccount does.
+func createAccount(ctx context.Context, s any, record *v1.UserSigned, publicKey string) error {
+	return s.(interface {
+		CreateAccount(ctx context.Context, record *v1.UserSigned, publicKey, credentialID, userHandle string) error
+	}).CreateAccount(ctx, record, publicKey, "Y3JlZGVudGlhbA", "aGFuZGxl")
 }

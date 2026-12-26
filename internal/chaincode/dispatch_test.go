@@ -43,8 +43,8 @@ func TestDispatchRejects(t *testing.T) {
 		{name: "Authenticate with one argument", fn: wire.Authenticate, args: wire.EncodeStrings("a")},
 		{name: "Authenticate with an undecodable assertion", fn: wire.Authenticate, args: [][]byte{nil, []byte("c"), {0xff, 0xff}}},
 		{name: "Authenticate with undecodable key ids", fn: wire.Authenticate, args: [][]byte{{0xff}, []byte("c"), nil}},
-		{name: "CreateUser with one argument", fn: wire.CreateUser, args: wire.EncodeStrings("a")},
-		{name: "CreateUser with an undecodable record", fn: wire.CreateUser, args: [][]byte{{0xff, 0xff}, []byte("k")}},
+		{name: "CreateAccount with one argument", fn: wire.CreateAccount, args: wire.EncodeStrings("a")},
+		{name: "CreateAccount with an undecodable record", fn: wire.CreateAccount, args: [][]byte{{0xff, 0xff}, []byte("k"), []byte("c"), []byte("h")}},
 		{name: "EnrollKey with two arguments", fn: wire.EnrollKey, args: wire.EncodeStrings("u", "r")},
 		{name: "EnrollKey with an undecodable record", fn: wire.EnrollKey, args: [][]byte{[]byte("u"), {0xff, 0xff}, nil}},
 		{name: "EnrollKey with an undecodable possession", fn: wire.EnrollKey, args: [][]byte{[]byte("u"), nil, {0xff, 0xff}}},
@@ -78,11 +78,11 @@ func TestDispatchGetKey(t *testing.T) {
 	}
 	ada := fabrictest.NewPerson(t)
 	user := ada.User(t, storetest.Origin, store.NewID(store.UserID), "ada@example.test")
-	enroll, err := wire.EncodeCreateUser(user, ada.PublicKey)
+	enroll, err := wire.EncodeCreateAccount(user, ada.PublicKey, "c", "h")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := run(wire.CreateUser, enroll); err != nil {
+	if _, err := run(wire.CreateAccount, enroll); err != nil {
 		t.Fatalf("enroll: %v", err)
 	}
 

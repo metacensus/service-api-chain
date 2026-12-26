@@ -29,7 +29,7 @@ var ctx = context.Background()
 // unholdable is an id no world state can hold in a composite key.
 const unholdable = "bad\x00id"
 
-func TestLedger_CreateUser(t *testing.T) {
+func TestLedger_CreateAccount(t *testing.T) {
 	ada := newPerson(t, "ada")
 	nulUserID := newPerson(t, "nul")
 	nulUserID.user.Id = unholdable
@@ -64,6 +64,7 @@ func TestLedger_CreateUser(t *testing.T) {
 				assertRaw(t, w.raw("user", id), string(canonical(t, ada.user)))
 				assertRaw(t, w.raw("email", "ada@example.test"), fmt.Sprintf(`{"id":%q}`, id))
 				assertRaw(t, w.raw("key", ada.KeyID), fmt.Sprintf(`{"owner":%q,"publicKey":%q}`, id, ada.PublicKey))
+				assertRaw(t, w.raw("account", id), fmt.Sprintf(`{"keyId":%q,"credentialId":%q,"userHandle":%q}`, ada.KeyID, credentialID, userHandle))
 				// The created user authenticates and writes as an enrolled one does.
 				w.must(func(s store.Store) error {
 					return s.CreateTopic(ctx, id, ada.topic(t, store.NewID(store.TopicID)))
@@ -77,7 +78,9 @@ func TestLedger_CreateUser(t *testing.T) {
 			if tt.before != nil {
 				tt.before(t, w)
 			}
-			err := w.invoke(func(s store.Store) error { return s.CreateUser(ctx, tt.who.user, tt.who.PublicKey) })
+			err := w.invoke(func(s store.Store) error {
+				return s.(accounts).CreateAccount(ctx, tt.who.user, tt.who.PublicKey, credentialID, userHandle)
+			})
 			assertKind(t, err, tt.want)
 			if tt.then != nil {
 				tt.then(t, w)
@@ -305,7 +308,9 @@ func TestLedger_BackendFailures(t *testing.T) {
 	}{
 		{name: "error - GetUser over a failing KV", kv: failing, call: func(s store.Store) error { _, err := s.GetUser(ctx, "ada"); return err }},
 		{name: "error - ListUsers over a failing KV", kv: failing, call: func(s store.Store) error { _, err := s.ListUsers(ctx); return err }},
-		{name: "error - CreateUser over a failing KV", kv: failing, call: func(s store.Store) error { return s.CreateUser(ctx, ada.user, ada.PublicKey) }},
+		{name: "error - CreateAccount over a failing KV", kv: failing, call: func(s store.Store) error {
+			return s.(accounts).CreateAccount(ctx, ada.user, ada.PublicKey, credentialID, userHandle)
+		}},
 		{name: "error - GetUser over a stored record that is not the contract's JSON", kv: corrupt("user", "ada"), call: func(s store.Store) error { _, err := s.GetUser(ctx, "ada"); return err }},
 	}
 	for _, tt := range tests {

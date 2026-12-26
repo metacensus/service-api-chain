@@ -11,7 +11,7 @@ import (
 func TestPaged(t *testing.T) {
 	want := map[string]bool{wire.ListTopicVotes: true, wire.ListMemberTopics: true}
 	for _, fn := range []string{
-		wire.CreateUser, wire.GetUser, wire.ListUsers, wire.CreateTopic, wire.ListTopics, wire.CreateProp, wire.ListProps,
+		wire.CreateAccount, wire.GetUser, wire.ListUsers, wire.CreateTopic, wire.ListTopics, wire.CreateProp, wire.ListProps,
 		wire.SetVote, wire.ListVotes, wire.ListTopicVotes, wire.ListMembers, wire.GetMember, wire.ListMemberTopics,
 		wire.ListPapers, wire.CreateProtocolRegistration, wire.ListProtocolRegistrations, wire.GetKey, "",
 	} {
