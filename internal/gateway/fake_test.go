@@ -51,14 +51,7 @@ func (n *fakeNetwork) contract(channel string) invoker {
 	return c
 }
 
-// accounts is the store's account methods, called on it until store.Store
-// declares them.
-type accounts interface {
-	CreateAccount(ctx context.Context, record *v1.UserSigned, publicKey, credentialID, userHandle string) error
-	ListCredentials(ctx context.Context, userID string) (*v1.CredentialList, error)
-}
-
 // createAccount signs record up on s with a passkey credential and user handle.
-func createAccount(ctx context.Context, s any, record *v1.UserSigned, publicKey string) error {
-	return s.(accounts).CreateAccount(ctx, record, publicKey, "Y3JlZGVudGlhbA", "aGFuZGxl")
+func createAccount(ctx context.Context, s store.Store, record *v1.UserSigned, publicKey string) error {
+	return s.CreateAccount(ctx, record, publicKey, "Y3JlZGVudGlhbA", "aGFuZGxl")
 }

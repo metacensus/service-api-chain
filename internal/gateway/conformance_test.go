@@ -207,7 +207,7 @@ func TestNetwork_KeyRevocation(t *testing.T) {
 	s := newStore(n.contract, n.create).(*chainStore)
 	ada, phone, tablet := fabrictest.NewPerson(t), fabrictest.NewPerson(t), fabrictest.NewPerson(t)
 	adaID := store.NewID(store.UserID)
-	if err := s.CreateUser(t.Context(), ada.User(t, storetest.Origin, adaID, "ada@example.invalid"), ada.PublicKey); err != nil {
+	if err := createAccount(t.Context(), s, ada.User(t, storetest.Origin, adaID, "ada@example.invalid"), ada.PublicKey); err != nil {
 		t.Fatal(err)
 	}
 	for _, device := range []fabrictest.Person{phone, tablet} {

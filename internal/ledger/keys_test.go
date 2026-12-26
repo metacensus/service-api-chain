@@ -299,7 +299,7 @@ func TestLedger_ListCredentials(t *testing.T) {
 			}
 			var got *v1.CredentialList
 			err := w.invoke(func(s store.Store) (err error) {
-				got, err = s.(accounts).ListCredentials(ctx, tt.userID)
+				got, err = s.ListCredentials(ctx, tt.userID)
 				return err
 			})
 			assertKind(t, err, tt.kind)
