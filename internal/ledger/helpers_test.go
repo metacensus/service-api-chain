@@ -84,13 +84,6 @@ type world struct {
 
 func newWorld(t *testing.T) *world { return &world{t: t, state: memkv.New()} }
 
-// registrar is the ledger's protocol registrations, called on the ledger until
-// store.Store declares them.
-type registrar interface {
-	CreateProtocolRegistration(ctx context.Context, callerID string, record *v1.ProtocolRegistrationSigned) error
-	ListProtocolRegistrations(ctx context.Context, topicID, protocolID string) ([]*v1.ProtocolRegistrationSigned, error)
-}
-
 // accounts is the ledger's account methods, called on the ledger until
 // store.Store declares them.
 type accounts interface {

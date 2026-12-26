@@ -3,12 +3,13 @@ name: Pull request
 on:
   pull_request:
     branches: [main]
-  # The merge queue (#35) reruns everything against main as it stands at merge time.
+  # The merge queue reruns everything, and the job against library-api's main, against main
+  # as it stands at merge time.
   merge_group:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/hyperledger/fabric-chaincode-go/v2/shim"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/metacensus/library-api/go/store"
 
 	"github.com/metacensus/service-api-chain/internal/channels"
+	"github.com/metacensus/service-api-chain/internal/ledger"
 	"github.com/metacensus/service-api-chain/internal/wire"
 )
 
@@ -18,22 +20,29 @@ import (
 // absent record.
 type Remote func(channel, fn string, args ...string) ([]byte, error)
 
-func (query Remote) Key(keyID string) (owner, publicKey string, found bool, err error) {
+func (query Remote) Key(keyID string) (ledger.Key, bool, error) {
 	out, err := query(channels.Users, wire.GetKey, keyID)
 	if errors.Is(err, store.NotFound) {
-		return "", "", false, nil
+		return ledger.Key{}, false, nil
 	}
 	if err != nil {
-		return "", "", false, err
+		return ledger.Key{}, false, err
 	}
 	items, err := wire.DecodeList(out)
-	if err == nil && len(items) != 2 {
-		err = fmt.Errorf("key has %d items, want 2", len(items))
+	if err == nil && len(items) != 3 {
+		err = fmt.Errorf("key has %d items, want 3", len(items))
+	}
+	key := ledger.Key{}
+	if err == nil {
+		key.Owner, key.PublicKey = string(items[0]), string(items[1])
+		if len(items[2]) > 0 {
+			key.Revoked, err = time.Parse(time.RFC3339Nano, string(items[2]))
+		}
 	}
 	if err != nil {
-		return "", "", false, fmt.Errorf("%s: %w", wire.GetKey, err)
+		return ledger.Key{}, false, fmt.Errorf("%s: %w", wire.GetKey, err)
 	}
-	return string(items[0]), string(items[1]), true, nil
+	return key, true, nil
 }
 
 func (query Remote) HasTopic(topicID string) (bool, error) {

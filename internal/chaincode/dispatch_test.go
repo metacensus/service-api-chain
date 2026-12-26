@@ -92,8 +92,8 @@ func TestDispatchGetKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		items, err := wire.DecodeList(out)
-		if err != nil || len(items) != 2 || string(items[0]) != user.GetId() || string(items[1]) != ada.PublicKey {
-			t.Fatalf("got (%q, %v), want [%s %s]", items, err, user.GetId(), ada.PublicKey)
+		if err != nil || len(items) != 3 || string(items[0]) != user.GetId() || string(items[1]) != ada.PublicKey || len(items[2]) != 0 {
+			t.Fatalf("got (%q, %v), want [%s %s \"\"]", items, err, user.GetId(), ada.PublicKey)
 		}
 	})
 	t.Run("error - an unknown key is NotFound", func(t *testing.T) {
