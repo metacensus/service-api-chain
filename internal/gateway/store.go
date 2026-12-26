@@ -40,12 +40,6 @@ type chainStore struct {
 	provision channels.Provision
 }
 
-// CreateUser is CreateAccount with no passkey credential or user handle, for
-// a library-api whose store.Store declares it.
-func (s *chainStore) CreateUser(ctx context.Context, record *v1.UserSigned, publicKey string) error {
-	return s.CreateAccount(ctx, record, publicKey, "", "")
-}
-
 func (s *chainStore) CreateAccount(ctx context.Context, record *v1.UserSigned, publicKey, credentialID, userHandle string) error {
 	args, err := wire.EncodeCreateAccount(record, publicKey, credentialID, userHandle)
 	if err != nil {

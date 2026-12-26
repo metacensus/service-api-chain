@@ -30,7 +30,7 @@ func TestRouting(t *testing.T) {
 		{name: "ListKeys on the users channel", channel: channels.Users, method: wire.ListKeys,
 			call: func(s store.Store) error { _, err := s.ListKeys(t.Context(), "u1"); return err }},
 		{name: "ListCredentials on the users channel", channel: channels.Users, method: wire.ListCredentials,
-			call: func(s store.Store) error { _, err := s.(accounts).ListCredentials(t.Context(), "u1"); return err }},
+			call: func(s store.Store) error { _, err := s.ListCredentials(t.Context(), "u1"); return err }},
 		{name: "CreateKeyRevocation on the users channel", channel: channels.Users, method: wire.CreateKeyRevocation,
 			call: func(s store.Store) error { return s.(*chainStore).CreateKeyRevocation(t.Context(), "u1", revocation) }},
 		{name: "ListKeyRevocations on the users channel", channel: channels.Users, method: wire.ListKeyRevocations,

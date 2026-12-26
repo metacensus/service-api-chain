@@ -84,13 +84,6 @@ type world struct {
 
 func newWorld(t *testing.T) *world { return &world{t: t, state: memkv.New()} }
 
-// accounts is the ledger's account methods, called on the ledger until
-// store.Store declares them.
-type accounts interface {
-	CreateAccount(ctx context.Context, record *v1.UserSigned, publicKey, credentialID, userHandle string) error
-	ListCredentials(ctx context.Context, userID string) (*v1.CredentialList, error)
-}
-
 // credentialID and userHandle are what every person's sign-up carries.
 const (
 	credentialID = "Y3JlZGVudGlhbA"
@@ -111,7 +104,7 @@ func (w *world) must(f func(store.Store) error) {
 func (w *world) enroll(p *person) {
 	w.t.Helper()
 	w.must(func(s store.Store) error {
-		return s.(accounts).CreateAccount(context.Background(), p.user, p.PublicKey, credentialID, userHandle)
+		return s.CreateAccount(context.Background(), p.user, p.PublicKey, credentialID, userHandle)
 	})
 }
 

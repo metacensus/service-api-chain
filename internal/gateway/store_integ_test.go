@@ -354,8 +354,6 @@ func TestStore_AuthenticateEnrolledKey(t *testing.T) {
 
 // createAccount signs record up on s with a passkey credential and user
 // handle, as the in-package tests' createAccount does.
-func createAccount(ctx context.Context, s any, record *v1.UserSigned, publicKey string) error {
-	return s.(interface {
-		CreateAccount(ctx context.Context, record *v1.UserSigned, publicKey, credentialID, userHandle string) error
-	}).CreateAccount(ctx, record, publicKey, "Y3JlZGVudGlhbA", "aGFuZGxl")
+func createAccount(ctx context.Context, s store.Store, record *v1.UserSigned, publicKey string) error {
+	return s.CreateAccount(ctx, record, publicKey, "Y3JlZGVudGlhbA", "aGFuZGxl")
 }

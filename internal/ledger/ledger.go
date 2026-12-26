@@ -361,18 +361,16 @@ func (l *ledger) verifies(o op, pub *ecdsa.PublicKey, content proto.Message, int
 	return nil
 }
 
-// CreateUser is CreateAccount with no passkey credential or user handle, for
-// a library-api whose store.Store declares it.
-func (l *ledger) CreateUser(ctx context.Context, record *v1.UserSigned, publicKey string) error {
-	return l.CreateAccount(ctx, record, publicKey, "", "")
-}
-
 // CreateAccount binds the sign-up key as EnrollKey does, and keeps its passkey
-// credential and the account's user handle for ListCredentials.
+// credential and the account's user handle for ListCredentials. An empty
+// credential id or user handle is InvalidContent.
 func (l *ledger) CreateAccount(_ context.Context, record *v1.UserSigned, publicKey, credentialID, userHandle string) error {
 	const o = op("CreateAccount")
 	if err := validID(o, store.UserID, record.GetId()); err != nil {
 		return err
+	}
+	if credentialID == "" || userHandle == "" {
+		return o.kind(store.InvalidContent, errors.New("credential id and user handle are required"))
 	}
 	sig := record.GetUserSignature()
 	pub, err := signing.EnrolledKey(publicKey, sig.GetKeyId())

@@ -79,12 +79,35 @@ func TestLedger_CreateAccount(t *testing.T) {
 				tt.before(t, w)
 			}
 			err := w.invoke(func(s store.Store) error {
-				return s.(accounts).CreateAccount(ctx, tt.who.user, tt.who.PublicKey, credentialID, userHandle)
+				return s.CreateAccount(ctx, tt.who.user, tt.who.PublicKey, credentialID, userHandle)
 			})
 			assertKind(t, err, tt.want)
 			if tt.then != nil {
 				tt.then(t, w)
 			}
+		})
+	}
+}
+
+func TestLedger_CreateAccount_credential(t *testing.T) {
+	tests := []struct {
+		name                     string
+		credentialID, userHandle string
+	}{
+		{name: "error - empty credential id", credentialID: "", userHandle: userHandle},
+		{name: "error - empty user handle", credentialID: credentialID, userHandle: ""},
+		{name: "error - both empty"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ada := newPerson(t, "ada")
+			w := newWorld(t)
+			err := w.invoke(func(s store.Store) error {
+				return s.CreateAccount(context.Background(), ada.user, ada.PublicKey, tt.credentialID, tt.userHandle)
+			})
+			assertKind(t, err, store.InvalidContent)
+			// Nothing was kept: the same account signs up once both are present.
+			w.enroll(ada)
 		})
 	}
 }
@@ -309,7 +332,7 @@ func TestLedger_BackendFailures(t *testing.T) {
 		{name: "error - GetUser over a failing KV", kv: failing, call: func(s store.Store) error { _, err := s.GetUser(ctx, "ada"); return err }},
 		{name: "error - ListUsers over a failing KV", kv: failing, call: func(s store.Store) error { _, err := s.ListUsers(ctx); return err }},
 		{name: "error - CreateAccount over a failing KV", kv: failing, call: func(s store.Store) error {
-			return s.(accounts).CreateAccount(ctx, ada.user, ada.PublicKey, credentialID, userHandle)
+			return s.CreateAccount(ctx, ada.user, ada.PublicKey, credentialID, userHandle)
 		}},
 		{name: "error - GetUser over a stored record that is not the contract's JSON", kv: corrupt("user", "ada"), call: func(s store.Store) error { _, err := s.GetUser(ctx, "ada"); return err }},
 	}
