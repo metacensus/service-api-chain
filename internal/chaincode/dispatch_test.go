@@ -1,6 +1,7 @@
 package chaincode_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/metacensus/library-api/go/signing"
@@ -53,6 +54,8 @@ func TestDispatchRejects(t *testing.T) {
 		{name: "ListProtocolRegistrations without the protocol", fn: wire.ListProtocolRegistrations, args: wire.EncodeStrings("t")},
 		{name: "CreateProtocolRegistration with an undecodable record", fn: wire.CreateProtocolRegistration, args: [][]byte{[]byte("u"), {0xff, 0xff}}},
 		{name: "SetVote with one argument", fn: wire.SetVote, args: wire.EncodeStrings("u")},
+		{name: "AuthorizeWrite without the digest", fn: wire.AuthorizeWrite, args: wire.EncodeStrings("u", "k")},
+		{name: "GetAuthorization without its digest", fn: wire.GetAuthorization},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -106,6 +109,46 @@ func TestDispatchGetKey(t *testing.T) {
 		_, err := run(wire.GetKey, nil)
 		if store.KindOf(err) != store.InvalidContent {
 			t.Fatalf("Kind = %q (err %v), want InvalidContent", store.KindOf(err), err)
+		}
+	})
+}
+
+func TestDispatchGetAuthorization(t *testing.T) {
+	state := memkv.New()
+	run := func(fn string, args [][]byte) (out []byte, err error) {
+		err = state.Invoke(func(tx *memkv.Tx) (err error) {
+			out, err = chaincode.Dispatch(tx, ledger.Local(tx), policy, fn, args)
+			return err
+		})
+		return out, err
+	}
+	ada := fabrictest.NewPerson(t)
+	user := ada.User(t, storetest.Origin, store.NewID(store.UserID), "ada@example.test")
+	enroll, err := wire.EncodeCreateAccount(user, ada.PublicKey, "c", "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(wire.CreateAccount, enroll); err != nil {
+		t.Fatalf("enroll: %v", err)
+	}
+	digest, err := ledger.Digest(user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(wire.AuthorizeWrite, wire.EncodeStrings(user.GetId(), ada.KeyID, digest)); err != nil {
+		t.Fatalf("AuthorizeWrite: %v", err)
+	}
+
+	t.Run("success - an authorized digest answers its key id", func(t *testing.T) {
+		out, err := run(wire.GetAuthorization, wire.EncodeStrings(digest))
+		if err != nil || string(out) != ada.KeyID {
+			t.Fatalf("got (%q, %v), want %q", out, err, ada.KeyID)
+		}
+	})
+	t.Run("error - a digest no key authorized is NotFound", func(t *testing.T) {
+		_, err := run(wire.GetAuthorization, wire.EncodeStrings(strings.Repeat("0", 64)))
+		if store.KindOf(err) != store.NotFound {
+			t.Fatalf("Kind = %q (err %v), want NotFound", store.KindOf(err), err)
 		}
 	})
 }

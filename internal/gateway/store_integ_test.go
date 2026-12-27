@@ -71,6 +71,7 @@ func run(m *testing.M) int {
 	}
 	defer func() { _ = closeStore() }()
 	perTopic, perTopicUnsigned = st, unsigned
+	gateway.OverFabric(st)
 
 	return f.Run(m)
 }
@@ -104,6 +105,14 @@ func TestStore_NoSuchChannel(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	topicID, propID := store.NewID(store.TopicID), store.NewID(store.PropID)
+	// The writes are signed by an enrolled key, so their authorization stands
+	// and the channel's absence is what refuses them.
+	p := fabrictest.NewPerson(t)
+	user := p.User(t, storetest.Origin, store.NewID(store.UserID), fabrictest.Unique("nochannel")+"@"+storetest.RPID)
+	if err := createAccount(ctx, perTopic, user, p.PublicKey); err != nil {
+		t.Fatalf("enrol: %v", err)
+	}
+	userID := user.GetId()
 
 	t.Run("error - GetProp is NotFound", func(t *testing.T) {
 		_, err := perTopic.GetProp(ctx, topicID, propID)
@@ -124,20 +133,18 @@ func TestStore_NoSuchChannel(t *testing.T) {
 		}
 	})
 	t.Run("error - a protocol registration is InvalidContent", func(t *testing.T) {
-		p := fabrictest.NewPerson(t)
 		content := &v1.ProtocolRegistration{TopicId: topicID, ProtocolId: store.NewID(store.ProtocolID)}
 		interp, sig := p.Sign(t, storetest.Origin, content)
-		rec := &v1.ProtocolRegistrationSigned{Id: store.NewID(store.ProtocolRegistrationID), AuthorId: "user:nobody", Content: content, Interpretation: interp, UserSignature: sig}
-		err := perTopic.CreateProtocolRegistration(ctx, "user:nobody", rec)
+		rec := &v1.ProtocolRegistrationSigned{Id: store.NewID(store.ProtocolRegistrationID), AuthorId: userID, Content: content, Interpretation: interp, UserSignature: sig}
+		err := perTopic.CreateProtocolRegistration(ctx, userID, rec)
 		if store.KindOf(err) != store.InvalidContent {
 			t.Errorf("Kind = %q, want InvalidContent: %v", store.KindOf(err), err)
 		}
 	})
 	t.Run("error - a vote is InvalidContent", func(t *testing.T) {
-		p := fabrictest.NewPerson(t)
-		content := &v1.Vote{TopicId: topicID, PropId: propID, UserId: "user:nobody", Position: v1.Vote_For}
+		content := &v1.Vote{TopicId: topicID, PropId: propID, UserId: userID, Position: v1.Vote_For}
 		interp, sig := p.Sign(t, storetest.Origin, content)
-		err := perTopic.SetVote(ctx, "user:nobody", &v1.VoteSigned{Content: content, Interpretation: interp, UserSignature: sig})
+		err := perTopic.SetVote(ctx, userID, &v1.VoteSigned{Content: content, Interpretation: interp, UserSignature: sig})
 		if store.KindOf(err) != store.InvalidContent {
 			t.Errorf("Kind = %q, want InvalidContent: %v", store.KindOf(err), err)
 		}

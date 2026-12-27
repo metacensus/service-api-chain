@@ -23,7 +23,7 @@ func newVersionID() string {
 }
 
 func (w *world) invokeVersions(f func(versions) error) error {
-	return w.invoke(func(s store.Store) error { return f(s.(versions)) })
+	return w.bare(func(s store.Store) error { return f(s.(versions)) })
 }
 
 func TestLedger_VersionReads(t *testing.T) {

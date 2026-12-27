@@ -9,6 +9,7 @@ package ledger
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -63,6 +64,9 @@ const (
 	revocationType   = "revocation"
 	revocationByType = "revocationby"
 
+	// authorizationType holds an authorization under its record's Digest.
+	authorizationType = "authorization"
+
 	publicationType = "publication"
 	paperType       = "paper"
 	includesType    = "includes"
@@ -96,18 +100,40 @@ type Key struct {
 
 func (k Key) live() bool { return k.Revoked.IsZero() }
 
+// authorization is what AuthorizeWrite keeps under a record's Digest: the key
+// that authorized the record.
+type authorization struct {
+	KeyID string `json:"keyId"`
+}
+
+// Digest is the hex SHA-256 of signing.Canonical(record), the bytes a signed
+// record is stored as, so an authorization under it covers that record alone.
+func Digest(record proto.Message) (string, error) {
+	b, err := signing.Canonical(record)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:]), nil
+}
+
 // Registry is what metacensus.users and metacensus.topics own, as a write on
 // another channel reads it. That read is outside the read set and not
-// re-validated at commit, which is safe while topics and publications are
-// never changed or removed and a topic's members are its author alone. A key
-// is bound once, by sign-up or by EnrollKey, and stays bound when the content
-// of its record is removed and when it is revoked. A write on another channel
-// racing the revocation of its signing key may pass, as one racing an
-// expulsion will once passed props admit and expel members; closing those
-// races is planned work. A write on metacensus.users reads keys in its own
-// transaction, so no write there races a revocation.
+// re-validated at commit, so such a write rests on facts that never change
+// once written: a key's binding, an authorization, a topic, a publication,
+// and a topic's members while they are its author alone. A key is bound once,
+// by sign-up or by EnrollKey, and stays bound when the content of its record
+// is removed and when it is revoked. A key's liveness changes, so a write on
+// another channel reads it only to refuse early; what holds the write to a
+// live key is its authorization, which AuthorizeWrite commits on
+// metacensus.users ordered against the key's revocation. A write racing an
+// expulsion may pass once passed props admit and expel members; closing that
+// race is planned work.
 type Registry interface {
 	Key(keyID string) (key Key, found bool, err error)
+	// Authorization is the key that authorized the record with this Digest;
+	// found is false for a record no key authorized.
+	Authorization(digest string) (keyID string, found bool, err error)
 	HasTopic(topicID string) (bool, error)
 	HasPublication(publicationID string) (bool, error)
 	HasUser(userID string) (bool, error)
@@ -134,6 +160,22 @@ func (r local) Key(keyID string) (Key, bool, error) {
 		return Key{}, false, err
 	}
 	return rec, true, nil
+}
+
+func (r local) Authorization(digest string) (string, bool, error) {
+	k, err := r.kv.Key(authorizationType, digest)
+	if err != nil {
+		return "", false, nil // a digest the world state cannot hold names no authorization
+	}
+	b, err := r.kv.Get(k)
+	if err != nil || b == nil {
+		return "", false, err
+	}
+	var a authorization
+	if err := json.Unmarshal(b, &a); err != nil {
+		return "", false, err
+	}
+	return a.KeyID, true, nil
 }
 
 func (r local) HasTopic(topicID string) (bool, error) {
@@ -319,8 +361,34 @@ func validID(o op, kind store.IDKind, id string) error {
 	return nil
 }
 
-func (l *ledger) authorize(o op, callerID string, content proto.Message, interp *v1.Interpretation, sig *v1.Signature, recorded *timestamppb.Timestamp) error {
-	return l.authorizeBy(l.registry, o, callerID, content, interp, sig, recorded)
+// signed is a record a user signs, whatever its content.
+type signed interface {
+	proto.Message
+	GetInterpretation() *v1.Interpretation
+	GetUserSignature() *v1.Signature
+	GetRecorded() *timestamppb.Timestamp
+}
+
+// authorize holds a write on a channel other than metacensus.users to a live
+// key of callerID and to that key's authorization of record, whose content is
+// content.
+func (l *ledger) authorize(o op, callerID string, record signed, content proto.Message) error {
+	sig := record.GetUserSignature()
+	if err := l.authorizeBy(l.registry, o, callerID, content, record.GetInterpretation(), sig, record.GetRecorded()); err != nil {
+		return err
+	}
+	digest, err := Digest(record)
+	if err != nil {
+		return o.wrap(err)
+	}
+	keyID, found, err := l.registry.Authorization(digest)
+	if err != nil {
+		return o.wrap(err)
+	}
+	if !found || keyID != sig.GetKeyId() {
+		return o.kind(store.Unauthenticated, nil)
+	}
+	return nil
 }
 
 // authorizeBy is authorize resolving the signing key through keys.
@@ -639,6 +707,31 @@ func (l *ledger) CreateKeyRevocation(_ context.Context, callerID string, record 
 	return nil
 }
 
+// AuthorizeWrite records that keyID, bound to callerID and live, authorizes
+// the record whose Digest is digest, as a write on another channel requires.
+// It runs on metacensus.users and reads the key in its own transaction, so a
+// revocation that commits after its endorsement fails its commit with
+// MVCC_READ_CONFLICT. It reads nothing it writes: a retry of the same record
+// puts the same value again, and only the key's record conflicts with it.
+func (l *ledger) AuthorizeWrite(_ context.Context, callerID, keyID, digest string) error {
+	const o = op("AuthorizeWrite")
+	key, found, err := Local(l.kv).Key(keyID)
+	if err != nil {
+		return o.wrap(err)
+	}
+	if !found || key.Owner != callerID || !key.live() {
+		return o.kind(store.Unauthenticated, nil)
+	}
+	if !lowerHex(digest, 64) {
+		return o.kind(store.InvalidContent, nil)
+	}
+	k, err := l.key(o, authorizationType, digest)
+	if err != nil {
+		return err
+	}
+	return l.put(o, k, authorization{KeyID: keyID})
+}
+
 // keptLiveKeys is how many live keys an account keeps through a revocation.
 const keptLiveKeys = 2
 
@@ -705,7 +798,7 @@ func (l *ledger) ListUsers(_ context.Context) ([]*v1.UserSigned, error) {
 
 func (l *ledger) CreateTopic(_ context.Context, callerID string, record *v1.TopicSigned) error {
 	const o = op("CreateTopic")
-	if err := l.authorize(o, callerID, record.GetContent(), record.GetInterpretation(), record.GetUserSignature(), record.GetRecorded()); err != nil {
+	if err := l.authorize(o, callerID, record, record.GetContent()); err != nil {
 		return err
 	}
 	if err := validID(o, store.TopicID, record.GetId()); err != nil {
@@ -735,7 +828,7 @@ func (l *ledger) ListTopics(_ context.Context) ([]*v1.TopicSigned, error) {
 
 func (l *ledger) CreateProp(_ context.Context, callerID string, record *v1.PropSigned) error {
 	const o = op("CreateProp")
-	if err := l.authorize(o, callerID, record.GetContent(), record.GetInterpretation(), record.GetUserSignature(), record.GetRecorded()); err != nil {
+	if err := l.authorize(o, callerID, record, record.GetContent()); err != nil {
 		return err
 	}
 	if err := validID(o, store.PropID, record.GetId()); err != nil {
@@ -852,7 +945,7 @@ func (l *ledger) ListProps(_ context.Context, topicID string) ([]*v1.PropSigned,
 // is its draft's: the layer above checks both.
 func (l *ledger) CreateProtocolRegistration(_ context.Context, callerID string, record *v1.ProtocolRegistrationSigned) error {
 	const o = op("CreateProtocolRegistration")
-	if err := l.authorize(o, callerID, record.GetContent(), record.GetInterpretation(), record.GetUserSignature(), record.GetRecorded()); err != nil {
+	if err := l.authorize(o, callerID, record, record.GetContent()); err != nil {
 		return err
 	}
 	if err := validID(o, store.ProtocolRegistrationID, record.GetId()); err != nil {
@@ -924,7 +1017,7 @@ func (l *ledger) ListProtocolRegistrations(_ context.Context, topicID, protocolI
 func (l *ledger) SetVote(_ context.Context, callerID string, record *v1.VoteSigned) error {
 	const o = op("SetVote")
 	c := record.GetContent()
-	if err := l.authorize(o, callerID, c, record.GetInterpretation(), record.GetUserSignature(), record.GetRecorded()); err != nil {
+	if err := l.authorize(o, callerID, record, c); err != nil {
 		return err
 	}
 	if c.GetUserId() == "" || c.GetUserId() != callerID {

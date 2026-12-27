@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperledger/fabric-gateway/pkg/client"
+	"github.com/hyperledger/fabric-protos-go-apiv2/peer"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -16,7 +18,9 @@ import (
 	"github.com/metacensus/library-api/go/store"
 	"github.com/metacensus/library-api/go/store/storetest"
 
+	"github.com/metacensus/service-api-chain/internal/channels"
 	"github.com/metacensus/service-api-chain/internal/fabrictest"
+	"github.com/metacensus/service-api-chain/internal/ledger"
 	"github.com/metacensus/service-api-chain/internal/wire"
 )
 
@@ -63,13 +67,26 @@ func assertCall(t *testing.T, f *fakeContract, submit bool, name string, wantArg
 	if len(f.calls) != 1 {
 		t.Fatalf("%d invocations, want 1", len(f.calls))
 	}
-	c := f.calls[0]
+	assertInvocation(t, f.calls[0], submit, name, wantArgs)
+}
+
+func assertInvocation(t *testing.T, c call, submit bool, name string, wantArgs [][]byte) {
+	t.Helper()
 	if c.submit != submit || c.name != name {
 		t.Errorf("invoked %q (submit=%v), want %q (submit=%v)", c.name, c.submit, name, submit)
 	}
 	if !slices.EqualFunc(c.args, wantArgs, bytes.Equal) {
 		t.Errorf("args = %q, want %q", c.args, wantArgs)
 	}
+}
+
+func mustDigest(t *testing.T, m proto.Message) string {
+	t.Helper()
+	d, err := ledger.Digest(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
 }
 
 func assertKind(t *testing.T, err error, want store.Kind) {
@@ -81,10 +98,13 @@ func assertKind(t *testing.T, err error, want store.Kind) {
 
 func TestStore_Writes(t *testing.T) {
 	tests := []struct {
-		name     string
-		method   string
-		call     func(s store.Store) error
-		wantArgs func(t *testing.T) [][]byte
+		name   string
+		method string
+		call   func(s store.Store) error
+		// authorizes is a signed write on a channel other than
+		// metacensus.users, which submits its record's authorization first.
+		authorizes proto.Message
+		wantArgs   func(t *testing.T) [][]byte
 	}{
 		{
 			name:   "success - CreateAccount",
@@ -113,24 +133,27 @@ func TestStore_Writes(t *testing.T) {
 			},
 		},
 		{
-			name:   "success - CreateTopic",
-			method: wire.CreateTopic,
-			call:   func(s store.Store) error { return s.CreateTopic(t.Context(), "u1", topic) },
+			name:       "success - CreateTopic",
+			method:     wire.CreateTopic,
+			authorizes: topic,
+			call:       func(s store.Store) error { return s.CreateTopic(t.Context(), "u1", topic) },
 			wantArgs: func(t *testing.T) [][]byte {
 				return [][]byte{[]byte("u1"), mustRecord(t, topic)}
 			},
 		},
 		{
-			name:   "success - CreateProp",
-			method: wire.CreateProp,
-			call:   func(s store.Store) error { return s.CreateProp(t.Context(), "u1", prop) },
+			name:       "success - CreateProp",
+			method:     wire.CreateProp,
+			authorizes: prop,
+			call:       func(s store.Store) error { return s.CreateProp(t.Context(), "u1", prop) },
 			wantArgs: func(t *testing.T) [][]byte {
 				return [][]byte{[]byte("u1"), mustRecord(t, prop)}
 			},
 		},
 		{
-			name:   "success - CreateProtocolRegistration",
-			method: wire.CreateProtocolRegistration,
+			name:       "success - CreateProtocolRegistration",
+			method:     wire.CreateProtocolRegistration,
+			authorizes: registration,
 			call: func(s store.Store) error {
 				return s.(*chainStore).CreateProtocolRegistration(t.Context(), "u1", registration)
 			},
@@ -139,9 +162,10 @@ func TestStore_Writes(t *testing.T) {
 			},
 		},
 		{
-			name:   "success - SetVote",
-			method: wire.SetVote,
-			call:   func(s store.Store) error { return s.SetVote(t.Context(), "u1", vote) },
+			name:       "success - SetVote",
+			method:     wire.SetVote,
+			authorizes: vote,
+			call:       func(s store.Store) error { return s.SetVote(t.Context(), "u1", vote) },
 			wantArgs: func(t *testing.T) [][]byte {
 				return [][]byte{[]byte("u1"), mustRecord(t, vote)}
 			},
@@ -152,6 +176,13 @@ func TestStore_Writes(t *testing.T) {
 			f := &fakeContract{}
 			if err := tt.call(storeOver(f)); err != nil {
 				t.Fatalf("err = %v", err)
+			}
+			if tt.authorizes != nil {
+				if len(f.calls) != 2 {
+					t.Fatalf("%d invocations, want the authorization and the write", len(f.calls))
+				}
+				assertInvocation(t, f.calls[0], true, wire.AuthorizeWrite, wire.EncodeStrings("u1", "", mustDigest(t, tt.authorizes)))
+				f.calls = f.calls[1:]
 			}
 			assertCall(t, f, true, tt.method, tt.wantArgs(t))
 		})
@@ -170,6 +201,44 @@ func TestStore_Writes(t *testing.T) {
 				t.Errorf("cause lost: %v", err)
 			}
 		})
+	}
+}
+
+// A signed write on another channel stops at a refused authorization, before
+// anything is provisioned or written. A read conflict on the authorization is
+// its key's revocation, so Unauthenticated.
+func TestStore_Authorization(t *testing.T) {
+	conflict := func(code peer.TxValidationCode) error { return &client.CommitError{TransactionID: "tx", Code: code} }
+	refusals := []struct {
+		name string
+		err  error
+		want store.Kind
+	}{
+		{name: "a read conflict is Unauthenticated", err: conflict(peer.TxValidationCode_MVCC_READ_CONFLICT), want: store.Unauthenticated},
+		{name: "a phantom read conflict stays Unavailable", err: conflict(peer.TxValidationCode_PHANTOM_READ_CONFLICT), want: store.Unavailable},
+		{name: "the chaincode's refusal keeps its Kind", err: statusWithDetails(t, codes.Aborted, wire.ErrorMessage(store.Unauthenticated)), want: store.Unauthenticated},
+	}
+	writes := []struct {
+		name string
+		call func(s store.Store) error
+	}{
+		{name: wire.CreateTopic, call: func(s store.Store) error { return s.CreateTopic(t.Context(), "u1", topic) }},
+		{name: wire.CreateProp, call: func(s store.Store) error { return s.CreateProp(t.Context(), "u1", prop) }},
+		{name: wire.CreateProtocolRegistration, call: func(s store.Store) error { return s.CreateProtocolRegistration(t.Context(), "u1", registration) }},
+		{name: wire.SetVote, call: func(s store.Store) error { return s.SetVote(t.Context(), "u1", vote) }},
+	}
+	for _, r := range refusals {
+		for _, w := range writes {
+			t.Run("error - "+w.name+": "+r.name, func(t *testing.T) {
+				n := &fakeNetwork{contracts: map[string]*fakeContract{channels.Users: {err: r.err}}}
+				provisioned := false
+				err := w.call(newStore(n.contract, func(context.Context, string) error { provisioned = true; return nil }))
+				assertKind(t, err, r.want)
+				if len(n.asked) != 1 || provisioned {
+					t.Errorf("after a refused authorization: invoked on %q, provisioned %v", n.asked, provisioned)
+				}
+			})
+		}
 	}
 }
 
