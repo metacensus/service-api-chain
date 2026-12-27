@@ -7,8 +7,9 @@
 // method's arguments in order, without ctx: a record as Record encodes it, a
 // list of records as EncodeRecords encodes it, anything else as a UTF-8
 // string; a list of strings as an EncodeList of them, and a challenge as its
-// raw bytes. A read answers with one Record or a list with EncodeRecords, and
-// Authenticate with the user id as bare UTF-8.
+// raw bytes. A read answers with one Record or a list with EncodeRecords,
+// Authenticate with the user id as bare UTF-8, and GetAuthorization with the
+// key id as bare UTF-8.
 package wire
 
 import (
@@ -67,6 +68,13 @@ const (
 	// metacensus.users. It answers an EncodeList of the owner, the public key,
 	// and Key.Revoked as RFC 3339, empty while the key is live.
 	GetKey = "GetKey"
+
+	// AuthorizeWrite and GetAuthorization have no store method: they are
+	// ledger's AuthorizeWrite, which the gateway submits on metacensus.users
+	// before each signed write on another channel, and
+	// ledger.Registry.Authorization, asked of metacensus.users.
+	AuthorizeWrite   = "AuthorizeWrite"
+	GetAuthorization = "GetAuthorization"
 )
 
 // Record encodes m deterministically, so endorsing peers return the same bytes.

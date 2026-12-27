@@ -3,15 +3,18 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/hyperledger/fabric-gateway/pkg/client"
+	"github.com/hyperledger/fabric-protos-go-apiv2/peer"
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
 	"github.com/metacensus/library-api/go/store"
 
 	"github.com/metacensus/service-api-chain/internal/channels"
+	"github.com/metacensus/service-api-chain/internal/ledger"
 	"github.com/metacensus/service-api-chain/internal/wire"
 )
 
@@ -79,26 +82,33 @@ func (s *chainStore) Authenticate(ctx context.Context, keyIDs []string, challeng
 	return string(out), nil
 }
 
-// CreateTopic provisions the topic's channel before the record, so a listed
-// topic takes a prop at once (storetest relies on it). A refused record
-// strands its channel.
+// CreateTopic authorizes the record, then provisions the topic's channel
+// before writing it, so a listed topic takes a prop at once (storetest relies
+// on it). A refused authorization provisions nothing; a record refused after
+// it strands its channel.
 func (s *chainStore) CreateTopic(ctx context.Context, callerID string, record *v1.TopicSigned) error {
+	const op = wire.CreateTopic
 	channel, err := channels.Topic(record.GetId())
-	if err == nil && s.provision != nil {
-		err = s.provision(ctx, channel)
-	}
 	if err != nil {
-		return failure(wire.CreateTopic, err)
+		return failure(op, err)
 	}
-	return s.write(ctx, on(channels.Topics), wire.CreateTopic, callerID, record)
+	if err := s.authorize(ctx, op, callerID, record); err != nil {
+		return err
+	}
+	if s.provision != nil {
+		if err := s.provision(ctx, channel); err != nil {
+			return failure(op, err)
+		}
+	}
+	return s.write(ctx, on(channels.Topics), op, callerID, record)
 }
 
 func (s *chainStore) CreateProp(ctx context.Context, callerID string, record *v1.PropSigned) error {
-	return s.write(ctx, onTopic(record.GetContent().GetTopicId()), wire.CreateProp, callerID, record)
+	return s.authorizedWrite(ctx, onTopic(record.GetContent().GetTopicId()), wire.CreateProp, callerID, record)
 }
 
 func (s *chainStore) SetVote(ctx context.Context, callerID string, record *v1.VoteSigned) error {
-	return s.write(ctx, onTopic(record.GetContent().GetTopicId()), wire.SetVote, callerID, record)
+	return s.authorizedWrite(ctx, onTopic(record.GetContent().GetTopicId()), wire.SetVote, callerID, record)
 }
 
 // CreatePublication writes on metacensus.topics, beside the topics that take
@@ -122,7 +132,7 @@ func (s *chainStore) GetTopic(ctx context.Context, id string) (*v1.TopicSigned, 
 }
 
 func (s *chainStore) CreateProtocolRegistration(ctx context.Context, callerID string, record *v1.ProtocolRegistrationSigned) error {
-	return s.write(ctx, onTopic(record.GetContent().GetTopicId()), wire.CreateProtocolRegistration, callerID, record)
+	return s.authorizedWrite(ctx, onTopic(record.GetContent().GetTopicId()), wire.CreateProtocolRegistration, callerID, record)
 }
 
 func (s *chainStore) ListProtocolRegistrations(ctx context.Context, topicID, protocolID string) ([]*v1.ProtocolRegistrationSigned, error) {
@@ -222,6 +232,44 @@ func (s *chainStore) write(ctx context.Context, to target, op, callerID string, 
 		return failure(op, err)
 	}
 	return s.submit(ctx, to, op, args)
+}
+
+// signed is a record a user signs, whatever its content.
+type signed interface {
+	proto.Message
+	GetUserSignature() *v1.Signature
+}
+
+// authorizedWrite is write once authorize has committed, for a signed write on
+// a channel other than metacensus.users.
+func (s *chainStore) authorizedWrite(ctx context.Context, to target, op, callerID string, record signed) error {
+	if to.unresolved != nil {
+		return store.Errf(store.InvalidContent, op, to.unresolved)
+	}
+	if err := s.authorize(ctx, op, callerID, record); err != nil {
+		return err
+	}
+	return s.write(ctx, to, op, callerID, record)
+}
+
+// authorize submits callerID's authorization of record on metacensus.users
+// and waits for it to commit, as a signed write on another channel requires.
+// The authorization reads its key in its read set, and only a revocation
+// writes a bound key's record, so its MVCC_READ_CONFLICT is Unauthenticated.
+func (s *chainStore) authorize(ctx context.Context, op, callerID string, record signed) error {
+	digest, err := ledger.Digest(record)
+	if err != nil {
+		return failure(op, err)
+	}
+	args := wire.EncodeStrings(callerID, record.GetUserSignature().GetKeyId(), digest)
+	if _, err := s.contract(channels.Users).Submit(ctx, wire.AuthorizeWrite, args); err != nil {
+		var commit *client.CommitError
+		if errors.As(err, &commit) && commit.Code == peer.TxValidationCode_MVCC_READ_CONFLICT {
+			return store.Errf(store.Unauthenticated, op, err)
+		}
+		return failure(op, err)
+	}
+	return nil
 }
 
 func (s *chainStore) unsigned(ctx context.Context, to target, op string, record proto.Message) error {

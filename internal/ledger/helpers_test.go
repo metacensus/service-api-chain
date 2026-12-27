@@ -90,8 +90,65 @@ const (
 	userHandle   = "aGFuZGxl"
 )
 
+// invoke runs f in one transaction over a store that authorizes each signed
+// topic write first, in a transaction of its own, as the gateway does.
 func (w *world) invoke(f func(store.Store) error) error {
+	return w.state.Invoke(func(tx *memkv.Tx) error { return f(authorizing{ledger.New(tx, ledger.Local(tx), policy), w}) })
+}
+
+// bare runs f in one transaction over the ledger alone, which authorizes
+// nothing.
+func (w *world) bare(f func(store.Store) error) error {
 	return w.state.Invoke(func(tx *memkv.Tx) error { return f(ledger.New(tx, ledger.Local(tx), policy)) })
+}
+
+// signed is a record a user signs, whatever its content.
+type signed interface {
+	proto.Message
+	GetUserSignature() *v1.Signature
+}
+
+// authorize commits callerID's authorization of record by its signing key.
+func (w *world) authorize(callerID string, record signed) error {
+	return w.authorizeBy(callerID, record.GetUserSignature().GetKeyId(), record)
+}
+
+func (w *world) authorizeBy(callerID, keyID string, record signed) error {
+	digest, err := ledger.Digest(record)
+	if err != nil {
+		return err
+	}
+	return w.state.Invoke(func(tx *memkv.Tx) error {
+		return ledger.New(tx, ledger.Local(tx), policy).AuthorizeWrite(context.Background(), callerID, keyID, digest)
+	})
+}
+
+// authorizing is a store whose signed topic writes are authorized first. A
+// refused authorization leaves the write to refuse on its own, so the
+// ledger's own checks are what a test of the write holds.
+type authorizing struct {
+	store.Store
+	w *world
+}
+
+func (a authorizing) CreateTopic(ctx context.Context, callerID string, record *v1.TopicSigned) error {
+	_ = a.w.authorize(callerID, record)
+	return a.Store.CreateTopic(ctx, callerID, record)
+}
+
+func (a authorizing) CreateProp(ctx context.Context, callerID string, record *v1.PropSigned) error {
+	_ = a.w.authorize(callerID, record)
+	return a.Store.CreateProp(ctx, callerID, record)
+}
+
+func (a authorizing) SetVote(ctx context.Context, callerID string, record *v1.VoteSigned) error {
+	_ = a.w.authorize(callerID, record)
+	return a.Store.SetVote(ctx, callerID, record)
+}
+
+func (a authorizing) CreateProtocolRegistration(ctx context.Context, callerID string, record *v1.ProtocolRegistrationSigned) error {
+	_ = a.w.authorize(callerID, record)
+	return a.Store.CreateProtocolRegistration(ctx, callerID, record)
 }
 
 func (w *world) must(f func(store.Store) error) {

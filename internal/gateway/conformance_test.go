@@ -200,8 +200,9 @@ func TestNetwork_Authenticate(t *testing.T) {
 	}
 }
 
-// A key's revocation reaches a write on another channel: GetKey carries it
-// from metacensus.users to the topic write the revoked key signs.
+// A key's revocation reaches a write on another channel: its authorization on
+// metacensus.users refuses the revoked key, before the topic's channel is
+// provisioned.
 func TestNetwork_KeyRevocation(t *testing.T) {
 	n := newNetwork()
 	s := newStore(n.contract, n.create).(*chainStore)
@@ -210,18 +211,8 @@ func TestNetwork_KeyRevocation(t *testing.T) {
 	if err := createAccount(t.Context(), s, ada.User(t, storetest.Origin, adaID, "ada@example.invalid"), ada.PublicKey); err != nil {
 		t.Fatal(err)
 	}
-	for _, device := range []fabrictest.Person{phone, tablet} {
-		enrolled := &v1.Key{PublicKey: device.PublicKey, CredentialId: device.KeyID, UserId: adaID}
-		interp, sig := ada.Sign(t, storetest.Origin, enrolled)
-		_, possession := device.Sign(t, storetest.Origin, enrolled)
-		key := &v1.KeySigned{Id: store.NewID(store.KeyID), Recorded: sig.GetTime(), Content: enrolled, Interpretation: interp, UserSignature: sig}
-		if err := s.EnrollKey(t.Context(), adaID, key, possession); err != nil {
-			t.Fatal(err)
-		}
-	}
-	revoked := &v1.KeyRevocation{KeyIds: []string{phone.KeyID}, UserId: adaID}
-	interp, sig := ada.Sign(t, storetest.Origin, revoked)
-	if err := s.CreateKeyRevocation(t.Context(), adaID, &v1.KeyRevocationSigned{Id: store.NewID(store.KeyRevocationID), Recorded: sig.GetTime(), Content: revoked, Interpretation: interp, UserSignature: sig}); err != nil {
+	enrollDevices(t, s, ada, adaID, phone, tablet)
+	if err := s.CreateKeyRevocation(t.Context(), adaID, revocationOf(t, ada, adaID, phone)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -239,6 +230,13 @@ func TestNetwork_KeyRevocation(t *testing.T) {
 			interp, sig := tt.signer.Sign(t, storetest.Origin, content)
 			topic := &v1.TopicSigned{Id: store.NewID(store.TopicID), Recorded: sig.GetTime(), AuthorId: adaID, Content: content, Interpretation: interp, UserSignature: sig}
 			assertKind(t, s.CreateTopic(t.Context(), adaID, topic), tt.want)
+			channel, err := channels.Topic(topic.GetId())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if provisioned := n.state(channel) != nil; provisioned != (tt.want == "") {
+				t.Errorf("channel provisioned = %v, want %v", provisioned, tt.want == "")
+			}
 		})
 	}
 }

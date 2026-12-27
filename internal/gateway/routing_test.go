@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -22,6 +23,9 @@ func TestRouting(t *testing.T) {
 		call    func(s store.Store) error
 		channel string
 		method  string
+		// authorizes is a signed write on a channel other than
+		// metacensus.users, which submits AuthorizeWrite there first.
+		authorizes bool
 	}{
 		{name: "CreateAccount on the users channel", channel: channels.Users, method: wire.CreateAccount,
 			call: func(s store.Store) error { return createAccount(t.Context(), s, user, "pub") }},
@@ -42,13 +46,13 @@ func TestRouting(t *testing.T) {
 			call: func(s store.Store) error { _, err := s.GetUser(t.Context(), "u1"); return err }},
 		{name: "GetTopic on the topics channel", channel: channels.Topics, method: wire.GetTopic,
 			call: func(s store.Store) error { _, err := s.GetTopic(t.Context(), topicID); return err }},
-		{name: "CreateTopic on the topics channel", channel: channels.Topics, method: wire.CreateTopic,
+		{name: "CreateTopic on the topics channel", channel: channels.Topics, method: wire.CreateTopic, authorizes: true,
 			call: func(s store.Store) error { return s.CreateTopic(t.Context(), "u1", topic) }},
 		{name: "ListTopics on the topics channel", channel: channels.Topics, method: wire.ListTopics,
 			call: func(s store.Store) error { _, err := s.ListTopics(t.Context()); return err }},
-		{name: "CreateProp on the topic's channel", channel: topicChannel, method: wire.CreateProp,
+		{name: "CreateProp on the topic's channel", channel: topicChannel, method: wire.CreateProp, authorizes: true,
 			call: func(s store.Store) error { return s.CreateProp(t.Context(), "u1", prop) }},
-		{name: "CreateProtocolRegistration on the topic's channel", channel: topicChannel, method: wire.CreateProtocolRegistration,
+		{name: "CreateProtocolRegistration on the topic's channel", channel: topicChannel, method: wire.CreateProtocolRegistration, authorizes: true,
 			call: func(s store.Store) error {
 				return s.(*chainStore).CreateProtocolRegistration(t.Context(), "u1", registration)
 			}},
@@ -57,7 +61,7 @@ func TestRouting(t *testing.T) {
 				_, err := s.(*chainStore).ListProtocolRegistrations(t.Context(), topicID, protocolID)
 				return err
 			}},
-		{name: "SetVote on the topic's channel", channel: topicChannel, method: wire.SetVote,
+		{name: "SetVote on the topic's channel", channel: topicChannel, method: wire.SetVote, authorizes: true,
 			call: func(s store.Store) error { return s.SetVote(t.Context(), "u1", vote) }},
 		{name: "GetProp on the topic's channel", channel: topicChannel, method: wire.GetProp,
 			call: func(s store.Store) error { _, err := s.GetProp(t.Context(), topicID, propID); return err }},
@@ -78,8 +82,15 @@ func TestRouting(t *testing.T) {
 			if err := tt.call(newStore(n.contract, nil)); err != nil {
 				t.Fatalf("err = %v", err)
 			}
-			if len(n.asked) != 1 || n.asked[0] != tt.channel {
-				t.Fatalf("invoked on %q, want [%q]", n.asked, tt.channel)
+			want := []string{tt.channel}
+			if tt.authorizes {
+				want = []string{channels.Users, tt.channel}
+				if calls := n.contracts[channels.Users].calls; len(calls) != 1 || calls[0].name != wire.AuthorizeWrite {
+					t.Errorf("calls on %s = %+v, want one %s", channels.Users, calls, wire.AuthorizeWrite)
+				}
+			}
+			if !slices.Equal(n.asked, want) {
+				t.Fatalf("invoked on %q, want %q", n.asked, want)
 			}
 			if calls := n.contracts[tt.channel].calls; len(calls) != 1 || calls[0].name != tt.method {
 				t.Errorf("calls = %+v, want one %s", calls, tt.method)
@@ -177,18 +188,16 @@ func TestRouting_PublicationVersions(t *testing.T) {
 }
 
 func TestRouting_CreateTopic(t *testing.T) {
-	t.Run("success - the channel is provisioned, then the record written on the topics channel", func(t *testing.T) {
+	t.Run("success - the record is authorized, its channel provisioned, then the record written on the topics channel", func(t *testing.T) {
 		n := &fakeNetwork{}
 		var order []string
+		contract := func(ch string) invoker { order = append(order, "submit on "+ch); return n.contract(ch) }
 		create := func(_ context.Context, ch string) error { order = append(order, "provision "+ch); return nil }
-		if err := newStore(n.contract, create).CreateTopic(t.Context(), "u1", topic); err != nil {
+		if err := newStore(contract, create).CreateTopic(t.Context(), "u1", topic); err != nil {
 			t.Fatal(err)
 		}
-		for _, a := range n.asked {
-			order = append(order, "write on "+a)
-		}
-		want := []string{"provision " + topicChannel, "write on " + channels.Topics}
-		if len(order) != 2 || order[0] != want[0] || order[1] != want[1] {
+		want := []string{"submit on " + channels.Users, "provision " + topicChannel, "submit on " + channels.Topics}
+		if !slices.Equal(order, want) {
 			t.Errorf("order = %q, want %q", order, want)
 		}
 	})
@@ -198,8 +207,8 @@ func TestRouting_CreateTopic(t *testing.T) {
 		create := func(context.Context, string) error { return context.DeadlineExceeded }
 		err := newStore(n.contract, create).CreateTopic(t.Context(), "u1", topic)
 		assertKind(t, err, store.Unavailable)
-		if len(n.asked) != 0 {
-			t.Errorf("invoked on %q after a failed provision", n.asked)
+		if !slices.Equal(n.asked, []string{channels.Users}) {
+			t.Errorf("invoked on %q, want the authorization alone", n.asked)
 		}
 	})
 
@@ -256,33 +265,34 @@ func TestRouting_MissingChannel(t *testing.T) {
 	tests := []struct {
 		name    string
 		refusal string
+		on      string // the channel refusing
 		call    func(s store.Store) error
 		want    store.Kind
 	}{
-		{name: "CreateProp is InvalidContent", refusal: "submit", want: store.InvalidContent,
+		{name: "CreateProp is InvalidContent", refusal: "submit", on: topicChannel, want: store.InvalidContent,
 			call: func(s store.Store) error { return s.CreateProp(t.Context(), "u1", prop) }},
-		{name: "SetVote is InvalidContent", refusal: "submit", want: store.InvalidContent,
+		{name: "SetVote is InvalidContent", refusal: "submit", on: topicChannel, want: store.InvalidContent,
 			call: func(s store.Store) error { return s.SetVote(t.Context(), "u1", vote) }},
-		{name: "GetProp is NotFound", refusal: "evaluate", want: store.NotFound,
+		{name: "GetProp is NotFound", refusal: "evaluate", on: topicChannel, want: store.NotFound,
 			call: func(s store.Store) error { _, err := s.GetProp(t.Context(), topicID, propID); return err }},
-		{name: "ListProps is NotFound", refusal: "evaluate", want: store.NotFound,
+		{name: "ListProps is NotFound", refusal: "evaluate", on: topicChannel, want: store.NotFound,
 			call: func(s store.Store) error { _, err := s.ListProps(t.Context(), topicID); return err }},
-		{name: "ListVotes is NotFound", refusal: "evaluate", want: store.NotFound,
+		{name: "ListVotes is NotFound", refusal: "evaluate", on: topicChannel, want: store.NotFound,
 			call: func(s store.Store) error { _, err := s.ListVotes(t.Context(), topicID, propID); return err }},
-		{name: "ListPapers is NotFound", refusal: "evaluate", want: store.NotFound,
+		{name: "ListPapers is NotFound", refusal: "evaluate", on: topicChannel, want: store.NotFound,
 			call: func(s store.Store) error {
 				_, err := unsignedPapers{s.(*chainStore)}.ListPapers(t.Context(), topicID)
 				return err
 			}},
-		{name: "GetTopic on the topics channel stays Unavailable", refusal: "evaluate", want: store.Unavailable,
+		{name: "GetTopic on the topics channel stays Unavailable", refusal: "evaluate", on: channels.Topics, want: store.Unavailable,
 			call: func(s store.Store) error { _, err := s.GetTopic(t.Context(), topicID); return err }},
-		{name: "CreateAccount on the users channel stays unclassified", refusal: "submit", want: "",
+		{name: "CreateAccount on the users channel stays unclassified", refusal: "submit", on: channels.Users, want: "",
 			call: func(s store.Store) error { return createAccount(t.Context(), s, user, "pub") }},
 	}
 	for _, tt := range tests {
 		t.Run("error - "+tt.name, func(t *testing.T) {
 			f := &fakeContract{err: refusals[tt.refusal]}
-			n := &fakeNetwork{contracts: map[string]*fakeContract{channels.Users: f, channels.Topics: f, topicChannel: f}}
+			n := &fakeNetwork{contracts: map[string]*fakeContract{tt.on: f}}
 			err := tt.call(newStore(n.contract, nil))
 			assertKind(t, err, tt.want)
 			if !errors.Is(err, refusals[tt.refusal]) {

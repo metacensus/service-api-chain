@@ -38,6 +38,12 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		}
 		userID, err := s.Authenticate(ctx, keyIDs, challenge, assertion)
 		return []byte(userID), err
+	case wire.AuthorizeWrite:
+		a, err := wire.DecodeStrings(args, 3)
+		if err != nil {
+			return nil, err
+		}
+		return nil, s.AuthorizeWrite(ctx, a[0], a[1], a[2])
 	case wire.CreateKeyRevocation:
 		return write(ctx, args, &v1.KeyRevocationSigned{}, s.CreateKeyRevocation)
 	case wire.CreateTopic:
@@ -131,6 +137,19 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 			revoked = key.Revoked.Format(time.RFC3339Nano)
 		}
 		return wire.EncodeList(wire.EncodeStrings(key.Owner, key.PublicKey, revoked)), nil
+	case wire.GetAuthorization:
+		a, err := wire.DecodeStrings(args, 1)
+		if err != nil {
+			return nil, err
+		}
+		keyID, found, err := ledger.Local(kv).Authorization(a[0])
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", fn, err)
+		}
+		if !found {
+			return nil, store.Errf(store.NotFound, fn, nil)
+		}
+		return []byte(keyID), nil
 	}
 	return nil, store.Errf(store.InvalidContent, fn, fmt.Errorf("unknown transaction"))
 }

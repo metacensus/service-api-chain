@@ -45,6 +45,17 @@ func (query Remote) Key(keyID string) (ledger.Key, bool, error) {
 	return key, true, nil
 }
 
+func (query Remote) Authorization(digest string) (string, bool, error) {
+	out, err := query(channels.Users, wire.GetAuthorization, digest)
+	if errors.Is(err, store.NotFound) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return string(out), true, nil
+}
+
 func (query Remote) HasTopic(topicID string) (bool, error) {
 	_, err := query(channels.Topics, wire.GetTopic, topicID)
 	if errors.Is(err, store.NotFound) {
