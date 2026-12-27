@@ -46,11 +46,11 @@ build:
 test:
 	go test ./...
 
-## test-race — unit tests under the race detector
+## test-race — unit tests alone under the race detector; `test-integration` runs them too
 test-race:
 	go test -race -count=1 ./...
 
-## test-integration — the gateway and the store.Store conformance suite against Microfab (needs Docker)
+## test-integration — every unit test, the gateway and the store.Store conformance suite against Microfab (needs Docker)
 test-integration:
 	go test -tags=integration -race -count=1 -timeout 15m ./...
 
@@ -97,8 +97,8 @@ golangci:
 ## lint — formatting, vet, module freshness and golangci-lint
 lint: fmt-check vet tidy-check golangci
 
-## check — lint, race tests and both integration suites
-check: shared lint test-race test-integration test-artifact
+## check — lint, race tests, the integration suites and the artifact suite
+check: shared lint test-integration test-artifact
 
 ## docker-build — build the API image for this machine's arch
 docker-build:

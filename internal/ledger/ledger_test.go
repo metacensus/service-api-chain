@@ -29,7 +29,7 @@ var ctx = context.Background()
 // unholdable is an id no world state can hold in a composite key.
 const unholdable = "bad\x00id"
 
-func TestLedger_CreateUser(t *testing.T) {
+func TestLedger_CreateAccount(t *testing.T) {
 	ada := newPerson(t, "ada")
 	nulUserID := newPerson(t, "nul")
 	nulUserID.user.Id = unholdable
@@ -64,6 +64,7 @@ func TestLedger_CreateUser(t *testing.T) {
 				assertRaw(t, w.raw("user", id), string(canonical(t, ada.user)))
 				assertRaw(t, w.raw("email", "ada@example.test"), fmt.Sprintf(`{"id":%q}`, id))
 				assertRaw(t, w.raw("key", ada.KeyID), fmt.Sprintf(`{"owner":%q,"publicKey":%q}`, id, ada.PublicKey))
+				assertRaw(t, w.raw("account", id), fmt.Sprintf(`{"keyId":%q,"credentialId":%q,"userHandle":%q}`, ada.KeyID, credentialID, userHandle))
 				// The created user authenticates and writes as an enrolled one does.
 				w.must(func(s store.Store) error {
 					return s.CreateTopic(ctx, id, ada.topic(t, store.NewID(store.TopicID)))
@@ -77,11 +78,36 @@ func TestLedger_CreateUser(t *testing.T) {
 			if tt.before != nil {
 				tt.before(t, w)
 			}
-			err := w.invoke(func(s store.Store) error { return s.CreateUser(ctx, tt.who.user, tt.who.PublicKey) })
+			err := w.invoke(func(s store.Store) error {
+				return s.CreateAccount(ctx, tt.who.user, tt.who.PublicKey, credentialID, userHandle)
+			})
 			assertKind(t, err, tt.want)
 			if tt.then != nil {
 				tt.then(t, w)
 			}
+		})
+	}
+}
+
+func TestLedger_CreateAccount_credential(t *testing.T) {
+	tests := []struct {
+		name                     string
+		credentialID, userHandle string
+	}{
+		{name: "error - empty credential id", credentialID: "", userHandle: userHandle},
+		{name: "error - empty user handle", credentialID: credentialID, userHandle: ""},
+		{name: "error - both empty"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ada := newPerson(t, "ada")
+			w := newWorld(t)
+			err := w.invoke(func(s store.Store) error {
+				return s.CreateAccount(context.Background(), ada.user, ada.PublicKey, tt.credentialID, tt.userHandle)
+			})
+			assertKind(t, err, store.InvalidContent)
+			// Nothing was kept: the same account signs up once both are present.
+			w.enroll(ada)
 		})
 	}
 }
@@ -305,7 +331,9 @@ func TestLedger_BackendFailures(t *testing.T) {
 	}{
 		{name: "error - GetUser over a failing KV", kv: failing, call: func(s store.Store) error { _, err := s.GetUser(ctx, "ada"); return err }},
 		{name: "error - ListUsers over a failing KV", kv: failing, call: func(s store.Store) error { _, err := s.ListUsers(ctx); return err }},
-		{name: "error - CreateUser over a failing KV", kv: failing, call: func(s store.Store) error { return s.CreateUser(ctx, ada.user, ada.PublicKey) }},
+		{name: "error - CreateAccount over a failing KV", kv: failing, call: func(s store.Store) error {
+			return s.CreateAccount(ctx, ada.user, ada.PublicKey, credentialID, userHandle)
+		}},
 		{name: "error - GetUser over a stored record that is not the contract's JSON", kv: corrupt("user", "ada"), call: func(s store.Store) error { _, err := s.GetUser(ctx, "ada"); return err }},
 	}
 	for _, tt := range tests {
@@ -455,12 +483,12 @@ func TestLedger_CreateProtocolRegistration(t *testing.T) {
 	topicID, protocolID := store.NewID(store.TopicID), store.NewID(store.ProtocolID)
 	regID := store.NewID(store.ProtocolRegistrationID)
 	reg := ada.registration(t, topicID, protocolID, regID)
-	asAda := func(rec *v1.ProtocolRegistrationSigned) func(*world, registrar) error {
-		return func(_ *world, s registrar) error { return s.CreateProtocolRegistration(ctx, ada.user.GetId(), rec) }
+	asAda := func(rec *v1.ProtocolRegistrationSigned) func(*world, store.Store) error {
+		return func(_ *world, s store.Store) error { return s.CreateProtocolRegistration(ctx, ada.user.GetId(), rec) }
 	}
 	tests := []struct {
 		name string
-		call func(w *world, s registrar) error
+		call func(w *world, s store.Store) error
 		want store.Kind
 		then func(t *testing.T, w *world)
 	}{
@@ -475,9 +503,9 @@ func TestLedger_CreateProtocolRegistration(t *testing.T) {
 		},
 		{
 			name: "error - a stored registration's content and signature under a new id is AlreadyExists",
-			call: func(w *world, s registrar) error {
+			call: func(w *world, s store.Store) error {
 				w.must(func(st store.Store) error {
-					return st.(registrar).CreateProtocolRegistration(ctx, ada.user.GetId(), reg)
+					return st.CreateProtocolRegistration(ctx, ada.user.GetId(), reg)
 				})
 				return s.CreateProtocolRegistration(ctx, ada.user.GetId(), replay(reg, store.NewID(store.ProtocolRegistrationID)))
 			},
@@ -485,9 +513,9 @@ func TestLedger_CreateProtocolRegistration(t *testing.T) {
 		},
 		{
 			name: "error - a stored registration's signature re-encoded with its other s, under a new id, is AlreadyExists",
-			call: func(w *world, s registrar) error {
+			call: func(w *world, s store.Store) error {
 				w.must(func(st store.Store) error {
-					return st.(registrar).CreateProtocolRegistration(ctx, ada.user.GetId(), reg)
+					return st.CreateProtocolRegistration(ctx, ada.user.GetId(), reg)
 				})
 				rec := replay(reg, store.NewID(store.ProtocolRegistrationID))
 				rec.UserSignature.Assertion.Signature = otherS(t, rec.GetUserSignature().GetAssertion().GetSignature())
@@ -497,9 +525,9 @@ func TestLedger_CreateProtocolRegistration(t *testing.T) {
 		},
 		{
 			name: "error - the same id twice is AlreadyExists",
-			call: func(w *world, s registrar) error {
+			call: func(w *world, s store.Store) error {
 				w.must(func(st store.Store) error {
-					return st.(registrar).CreateProtocolRegistration(ctx, ada.user.GetId(), reg)
+					return st.CreateProtocolRegistration(ctx, ada.user.GetId(), reg)
 				})
 				return s.CreateProtocolRegistration(ctx, ada.user.GetId(), reg)
 			},
@@ -507,9 +535,9 @@ func TestLedger_CreateProtocolRegistration(t *testing.T) {
 		},
 		{
 			name: "error - the same id under another protocol of the topic is AlreadyExists",
-			call: func(w *world, s registrar) error {
+			call: func(w *world, s store.Store) error {
 				w.must(func(st store.Store) error {
-					return st.(registrar).CreateProtocolRegistration(ctx, ada.user.GetId(), reg)
+					return st.CreateProtocolRegistration(ctx, ada.user.GetId(), reg)
 				})
 				return s.CreateProtocolRegistration(ctx, ada.user.GetId(), ada.registration(t, topicID, store.NewID(store.ProtocolID), regID))
 			},
@@ -521,14 +549,14 @@ func TestLedger_CreateProtocolRegistration(t *testing.T) {
 		{name: "error - a digest in upper case", call: asAda(withDigest(t, ada, topicID, protocolID, regID, "sha256:"+strings.Repeat("AB", 32))), want: store.InvalidContent},
 		{
 			name: "error - a caller who is not the signer is Unauthenticated whatever the id",
-			call: func(_ *world, s registrar) error {
+			call: func(_ *world, s store.Store) error {
 				return s.CreateProtocolRegistration(ctx, store.NewID(store.UserID), ada.registration(t, topicID, protocolID, "not-an-id"))
 			},
 			want: store.Unauthenticated,
 		},
 		{
 			name: "error - a tampered signature is SignatureInvalid",
-			call: func(_ *world, s registrar) error {
+			call: func(_ *world, s store.Store) error {
 				rec := ada.registration(t, topicID, protocolID, regID)
 				rec.Content.ProtocolSha256 = "sha256:" + strings.Repeat("cd", 32)
 				return s.CreateProtocolRegistration(ctx, ada.user.GetId(), rec)
@@ -537,7 +565,7 @@ func TestLedger_CreateProtocolRegistration(t *testing.T) {
 		},
 		{
 			name: "error - a tampered signature outside the window is SignatureInvalid",
-			call: func(_ *world, s registrar) error {
+			call: func(_ *world, s store.Store) error {
 				rec := signedFrom(ada.registration(t, topicID, protocolID, regID), -time.Hour)
 				rec.Content.ProtocolSha256 = "sha256:" + strings.Repeat("cd", 32)
 				return s.CreateProtocolRegistration(ctx, ada.user.GetId(), rec)
@@ -558,7 +586,7 @@ func TestLedger_CreateProtocolRegistration(t *testing.T) {
 		{name: "error - a topic that does not exist", call: asAda(ada.registration(t, store.NewID(store.TopicID), protocolID, regID)), want: store.InvalidContent},
 		{
 			name: "error - author_id that is not the caller",
-			call: func(_ *world, s registrar) error {
+			call: func(_ *world, s store.Store) error {
 				rec := ada.registration(t, topicID, protocolID, regID)
 				rec.AuthorId = bob.user.GetId()
 				return s.CreateProtocolRegistration(ctx, ada.user.GetId(), rec)
@@ -567,7 +595,7 @@ func TestLedger_CreateProtocolRegistration(t *testing.T) {
 		},
 		{
 			name: "error - author_id unset",
-			call: func(_ *world, s registrar) error {
+			call: func(_ *world, s store.Store) error {
 				rec := ada.registration(t, topicID, protocolID, regID)
 				rec.AuthorId = ""
 				return s.CreateProtocolRegistration(ctx, ada.user.GetId(), rec)
@@ -576,7 +604,7 @@ func TestLedger_CreateProtocolRegistration(t *testing.T) {
 		},
 		{
 			name: "error - a caller who is not a member of the topic",
-			call: func(_ *world, s registrar) error {
+			call: func(_ *world, s store.Store) error {
 				return s.CreateProtocolRegistration(ctx, bob.user.GetId(), bob.registration(t, topicID, protocolID, regID))
 			},
 			want: store.InvalidContent,
@@ -588,7 +616,7 @@ func TestLedger_CreateProtocolRegistration(t *testing.T) {
 			w.enroll(ada)
 			w.enroll(bob)
 			w.topic(ada, topicID)
-			err := w.invoke(func(s store.Store) error { return tt.call(w, s.(registrar)) })
+			err := w.invoke(func(s store.Store) error { return tt.call(w, s) })
 			assertKind(t, err, tt.want)
 			if tt.then != nil {
 				tt.then(t, w)
@@ -618,7 +646,7 @@ func TestLedger_ListProtocolRegistrations(t *testing.T) {
 		ada.registration(t, topicID, otherProtocolID, store.NewID(store.ProtocolRegistrationID)),
 		ada.registration(t, otherTopicID, protocolID, store.NewID(store.ProtocolRegistrationID)),
 	} {
-		w.must(func(s store.Store) error { return s.(registrar).CreateProtocolRegistration(ctx, ada.user.GetId(), rec) })
+		w.must(func(s store.Store) error { return s.CreateProtocolRegistration(ctx, ada.user.GetId(), rec) })
 	}
 	// A protocol whose id begins with another's: its prefix must not reach it.
 	w.put("registration", canonical(t, ada.registration(t, topicID, protocolID+"x", "preg:x")), topicID, protocolID+"x", "preg:x")
@@ -639,7 +667,7 @@ func TestLedger_ListProtocolRegistrations(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []*v1.ProtocolRegistrationSigned
 			err := w.invoke(func(s store.Store) (err error) {
-				got, err = s.(registrar).ListProtocolRegistrations(ctx, tt.topicID, tt.protocol)
+				got, err = s.ListProtocolRegistrations(ctx, tt.topicID, tt.protocol)
 				return err
 			})
 			assertKind(t, err, tt.wantKind)

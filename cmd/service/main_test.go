@@ -6,6 +6,7 @@ import (
 	"time"
 
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
+	"github.com/metacensus/library-api/go/service"
 	"github.com/metacensus/library-api/go/store"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -42,4 +43,19 @@ func TestServiceConfig_DeviceLinks(t *testing.T) {
 	if _, err := cfg.DeviceLinks.GetDeviceLink(ctx, id); err != store.NotFound {
 		t.Fatalf("GetDeviceLink after the clock passes Expires = %v, want NotFound", err)
 	}
+}
+
+// stubStore stands for the Fabric store: the constructor only holds it.
+type stubStore struct{ store.Store }
+
+// TestServiceConfig_Valid holds serviceConfig to what library-api's server
+// constructor requires, which it enforces by panicking at start.
+func TestServiceConfig_Valid(t *testing.T) {
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("service.New refused the config serviceConfig builds: %v", r)
+		}
+	}()
+	cfg := serviceConfig(stubStore{}, nil, config.Service{AllowedOrigins: []string{"https://app.example"}}, time.Now)
+	service.New(cfg)
 }

@@ -84,12 +84,11 @@ type world struct {
 
 func newWorld(t *testing.T) *world { return &world{t: t, state: memkv.New()} }
 
-// registrar is the ledger's protocol registrations, called on the ledger until
-// store.Store declares them.
-type registrar interface {
-	CreateProtocolRegistration(ctx context.Context, callerID string, record *v1.ProtocolRegistrationSigned) error
-	ListProtocolRegistrations(ctx context.Context, topicID, protocolID string) ([]*v1.ProtocolRegistrationSigned, error)
-}
+// credentialID and userHandle are what every person's sign-up carries.
+const (
+	credentialID = "Y3JlZGVudGlhbA"
+	userHandle   = "aGFuZGxl"
+)
 
 func (w *world) invoke(f func(store.Store) error) error {
 	return w.state.Invoke(func(tx *memkv.Tx) error { return f(ledger.New(tx, ledger.Local(tx), policy)) })
@@ -105,7 +104,7 @@ func (w *world) must(f func(store.Store) error) {
 func (w *world) enroll(p *person) {
 	w.t.Helper()
 	w.must(func(s store.Store) error {
-		return s.CreateUser(context.Background(), p.user, p.PublicKey)
+		return s.CreateAccount(context.Background(), p.user, p.PublicKey, credentialID, userHandle)
 	})
 }
 

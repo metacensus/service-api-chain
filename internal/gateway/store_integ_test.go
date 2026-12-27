@@ -34,13 +34,6 @@ var (
 	perTopicUnsigned store.Unsigned
 )
 
-// registrations is the protocol registrations the gateway serves until
-// store.Store declares them.
-type registrations interface {
-	CreateProtocolRegistration(ctx context.Context, callerID string, record *v1.ProtocolRegistrationSigned) error
-	ListProtocolRegistrations(ctx context.Context, topicID, protocolID string) ([]*v1.ProtocolRegistrationSigned, error)
-}
-
 func TestMain(m *testing.M) {
 	os.Exit(run(m))
 }
@@ -125,7 +118,7 @@ func TestStore_NoSuchChannel(t *testing.T) {
 		}
 	})
 	t.Run("error - ListProtocolRegistrations is NotFound", func(t *testing.T) {
-		_, err := perTopic.(registrations).ListProtocolRegistrations(ctx, topicID, store.NewID(store.ProtocolID))
+		_, err := perTopic.ListProtocolRegistrations(ctx, topicID, store.NewID(store.ProtocolID))
 		if store.KindOf(err) != store.NotFound {
 			t.Errorf("Kind = %q, want NotFound: %v", store.KindOf(err), err)
 		}
@@ -135,7 +128,7 @@ func TestStore_NoSuchChannel(t *testing.T) {
 		content := &v1.ProtocolRegistration{TopicId: topicID, ProtocolId: store.NewID(store.ProtocolID)}
 		interp, sig := p.Sign(t, storetest.Origin, content)
 		rec := &v1.ProtocolRegistrationSigned{Id: store.NewID(store.ProtocolRegistrationID), AuthorId: "user:nobody", Content: content, Interpretation: interp, UserSignature: sig}
-		err := perTopic.(registrations).CreateProtocolRegistration(ctx, "user:nobody", rec)
+		err := perTopic.CreateProtocolRegistration(ctx, "user:nobody", rec)
 		if store.KindOf(err) != store.InvalidContent {
 			t.Errorf("Kind = %q, want InvalidContent: %v", store.KindOf(err), err)
 		}
@@ -166,7 +159,7 @@ func TestStore_Conflict(t *testing.T) {
 			<-start
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
-			errs[i] = perTopic.CreateUser(ctx, user, p.PublicKey)
+			errs[i] = createAccount(ctx, perTopic, user, p.PublicKey)
 		})
 	}
 	close(start)
@@ -204,7 +197,7 @@ func TestStore_TopicReads(t *testing.T) {
 	enrol := func(email string) (fabrictest.Person, string) {
 		p := fabrictest.NewPerson(t)
 		u := p.User(t, storetest.Origin, store.NewID(store.UserID), fabrictest.Unique(email)+"@"+storetest.RPID)
-		if err := perTopic.CreateUser(ctx, u, p.PublicKey); err != nil {
+		if err := createAccount(ctx, perTopic, u, p.PublicKey); err != nil {
 			t.Fatalf("enrol: %v", err)
 		}
 		return p, u.GetId()
@@ -335,7 +328,7 @@ func TestStore_AuthenticateEnrolledKey(t *testing.T) {
 
 	ada, phone := fabrictest.NewPerson(t), fabrictest.NewPerson(t)
 	user := ada.User(t, storetest.Origin, store.NewID(store.UserID), fabrictest.Unique("ada")+"@"+storetest.RPID)
-	if err := perTopic.CreateUser(ctx, user, ada.PublicKey); err != nil {
+	if err := createAccount(ctx, perTopic, user, ada.PublicKey); err != nil {
 		t.Fatalf("enrol: %v", err)
 	}
 	login := func(who fabrictest.Person) (string, error) {
@@ -357,4 +350,10 @@ func TestStore_AuthenticateEnrolledKey(t *testing.T) {
 	if got, err := login(phone); err != nil || got != user.GetId() {
 		t.Fatalf("enrolled key: got (%q, %v), want %q", got, err, user.GetId())
 	}
+}
+
+// createAccount signs record up on s with a passkey credential and user
+// handle, as the in-package tests' createAccount does.
+func createAccount(ctx context.Context, s store.Store, record *v1.UserSigned, publicKey string) error {
+	return s.CreateAccount(ctx, record, publicKey, "Y3JlZGVudGlhbA", "aGFuZGxl")
 }

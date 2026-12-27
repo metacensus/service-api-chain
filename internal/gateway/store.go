@@ -40,12 +40,12 @@ type chainStore struct {
 	provision channels.Provision
 }
 
-func (s *chainStore) CreateUser(ctx context.Context, record *v1.UserSigned, publicKey string) error {
-	args, err := wire.EncodeCreateUser(record, publicKey)
+func (s *chainStore) CreateAccount(ctx context.Context, record *v1.UserSigned, publicKey, credentialID, userHandle string) error {
+	args, err := wire.EncodeCreateAccount(record, publicKey, credentialID, userHandle)
 	if err != nil {
-		return failure(wire.CreateUser, err)
+		return failure(wire.CreateAccount, err)
 	}
-	return s.submit(ctx, on(channels.Users), wire.CreateUser, args)
+	return s.submit(ctx, on(channels.Users), wire.CreateAccount, args)
 }
 
 // EnrollKey binds the key on metacensus.users, where the keys live.
@@ -55,6 +55,15 @@ func (s *chainStore) EnrollKey(ctx context.Context, callerID string, record *v1.
 		return failure(wire.EnrollKey, err)
 	}
 	return s.submit(ctx, on(channels.Users), wire.EnrollKey, args)
+}
+
+// CreateKeyRevocation writes on metacensus.users, where the keys it ends live.
+func (s *chainStore) CreateKeyRevocation(ctx context.Context, callerID string, record *v1.KeyRevocationSigned) error {
+	return s.write(ctx, on(channels.Users), wire.CreateKeyRevocation, callerID, record)
+}
+
+func (s *chainStore) ListKeyRevocations(ctx context.Context, userID string) ([]*v1.KeyRevocationSigned, error) {
+	return listRecords[*v1.KeyRevocationSigned](ctx, s, on(channels.Users), wire.ListKeyRevocations, userID)
 }
 
 // Authenticate evaluates the login on metacensus.users, where the keys live.
@@ -112,8 +121,6 @@ func (s *chainStore) GetTopic(ctx context.Context, id string) (*v1.TopicSigned, 
 	return getRecord[*v1.TopicSigned](ctx, s, on(channels.Topics), wire.GetTopic, id)
 }
 
-// CreateProtocolRegistration and ListProtocolRegistrations are not yet on
-// store.Store, so nothing asserts the interface for them.
 func (s *chainStore) CreateProtocolRegistration(ctx context.Context, callerID string, record *v1.ProtocolRegistrationSigned) error {
 	return s.write(ctx, onTopic(record.GetContent().GetTopicId()), wire.CreateProtocolRegistration, callerID, record)
 }
@@ -151,6 +158,11 @@ func (s *chainStore) ListUsers(ctx context.Context) ([]*v1.UserSigned, error) {
 
 func (s *chainStore) ListKeys(ctx context.Context, userID string) ([]*v1.KeySigned, error) {
 	return listRecords[*v1.KeySigned](ctx, s, on(channels.Users), wire.ListKeys, userID)
+}
+
+// ListCredentials reads metacensus.users, where the keys live.
+func (s *chainStore) ListCredentials(ctx context.Context, userID string) (*v1.CredentialList, error) {
+	return getRecord[*v1.CredentialList](ctx, s, on(channels.Users), wire.ListCredentials, userID)
 }
 
 func (s *chainStore) ListTopics(ctx context.Context) ([]*v1.TopicSigned, error) {

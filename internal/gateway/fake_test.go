@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 
+	v1 "github.com/metacensus/library-api/go/metacensus/v1"
 	"github.com/metacensus/library-api/go/store"
 )
 
@@ -48,4 +49,9 @@ func (n *fakeNetwork) contract(channel string) invoker {
 	}
 	n.contracts[channel] = c
 	return c
+}
+
+// createAccount signs record up on s with a passkey credential and user handle.
+func createAccount(ctx context.Context, s store.Store, record *v1.UserSigned, publicKey string) error {
+	return s.CreateAccount(ctx, record, publicKey, "Y3JlZGVudGlhbA", "aGFuZGxl")
 }

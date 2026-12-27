@@ -4,6 +4,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    ignore:
+      - dependency-name: "github.com/metacensus/*"
     groups:
       gomod:
         applies-to: version-updates

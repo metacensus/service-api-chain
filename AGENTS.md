@@ -16,6 +16,7 @@ A route starts in the contract and `store.Store`; here it needs a `wire` transac
 
 - **A record lives on the channel kind that owns it** ([#10](https://github.com/metacensus/service-api-chain/issues/10), [#15](https://github.com/metacensus/service-api-chain/issues/15)).
 - **Signatures are verified in chaincode**, under `ALLOWED_ORIGINS` — `go/store`'s promise, kept on the peer, not the gateway.
+- **The service and chaincode images ship together, and the chaincode never rolls back past key revocation**: an older chaincode reads a revoked key as live and answers `GetKey` with two items where the newer one answers three.
 
 ## Testing against Fabric
 

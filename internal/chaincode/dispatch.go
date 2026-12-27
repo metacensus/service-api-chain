@@ -3,6 +3,7 @@ package chaincode
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -18,12 +19,12 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 	ctx := context.Background() // the ledger never blocks; there is nothing to cancel
 	s := ledger.New(kv, registry, policy)
 	switch fn {
-	case wire.CreateUser:
-		record, publicKey, err := wire.DecodeCreateUser(args)
+	case wire.CreateAccount:
+		record, publicKey, credentialID, userHandle, err := wire.DecodeCreateAccount(args)
 		if err != nil {
 			return nil, err
 		}
-		return nil, s.CreateUser(ctx, record, publicKey)
+		return nil, s.CreateAccount(ctx, record, publicKey, credentialID, userHandle)
 	case wire.EnrollKey:
 		callerID, record, possession, err := wire.DecodeEnrollKey(args)
 		if err != nil {
@@ -37,6 +38,8 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		}
 		userID, err := s.Authenticate(ctx, keyIDs, challenge, assertion)
 		return []byte(userID), err
+	case wire.CreateKeyRevocation:
+		return write(ctx, args, &v1.KeyRevocationSigned{}, s.CreateKeyRevocation)
 	case wire.CreateTopic:
 		return write(ctx, args, &v1.TopicSigned{}, s.CreateTopic)
 	case wire.CreateProp:
@@ -82,6 +85,10 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		return list(args, 0, func([]string) ([]*v1.UserSigned, error) { return s.ListUsers(ctx) })
 	case wire.ListKeys:
 		return list(args, 1, func(a []string) ([]*v1.KeySigned, error) { return s.ListKeys(ctx, a[0]) })
+	case wire.ListCredentials:
+		return get(args, 1, func(a []string) (*v1.CredentialList, error) { return s.ListCredentials(ctx, a[0]) })
+	case wire.ListKeyRevocations:
+		return list(args, 1, func(a []string) ([]*v1.KeyRevocationSigned, error) { return s.ListKeyRevocations(ctx, a[0]) })
 	case wire.ListTopics:
 		return list(args, 0, func([]string) ([]*v1.TopicSigned, error) { return s.ListTopics(ctx) })
 	case wire.ListProps:
@@ -112,14 +119,18 @@ func Dispatch(kv ledger.KV, registry ledger.Registry, policy signing.Policy, fn 
 		if err != nil {
 			return nil, err
 		}
-		owner, publicKey, found, err := ledger.Local(kv).Key(a[0])
+		key, found, err := ledger.Local(kv).Key(a[0])
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", fn, err)
 		}
 		if !found {
 			return nil, store.Errf(store.NotFound, fn, nil)
 		}
-		return wire.EncodeList(wire.EncodeStrings(owner, publicKey)), nil
+		var revoked string
+		if !key.Revoked.IsZero() {
+			revoked = key.Revoked.Format(time.RFC3339Nano)
+		}
+		return wire.EncodeList(wire.EncodeStrings(key.Owner, key.PublicKey, revoked)), nil
 	}
 	return nil, store.Errf(store.InvalidContent, fn, fmt.Errorf("unknown transaction"))
 }
