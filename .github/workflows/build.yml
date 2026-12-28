@@ -2,6 +2,12 @@ name: Build
 
 on:
   workflow_call:
+    inputs:
+      # A green pull request run held this tree: Lint, the tests and Images skip, and the job
+      # against library-api's main, which no pull request run tests, still runs.
+      proven:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -9,6 +15,7 @@ permissions:
 jobs:
   lint:
     name: Lint
+    if: ${{ !inputs.proven }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -20,6 +27,7 @@ jobs:
 
   integration:
     name: Unit and integration tests
+    if: ${{ !inputs.proven }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -51,15 +59,15 @@ jobs:
           path: .library-api
           # The change check below reads the tag go.mod requires.
           fetch-depth: 0
-      # A library-api main whose Go module equals the release go.mod requires is what the jobs
-      # above built against. The skip is per step, so the job reports success.
+      # A library-api main whose go, go.mod, go.sum and internal equal the release go.mod requires
+      # is what the jobs above built against. The skip is per step, so the job reports success.
       - name: Check whether library-api's Go module changed
         id: changed
         run: |
           version=$(sed -n 's|^[[:space:]]*github.com/metacensus/library-api[[:space:]]\{1,\}\(v[^[:space:]]*\).*|\1|p' go.mod)
-          if git -C .library-api diff --quiet "$version" HEAD -- go go.mod go.sum; then
+          if git -C .library-api diff --quiet "$version" HEAD -- go go.mod go.sum internal; then
             echo "go=false" >> "$GITHUB_OUTPUT"
-            echo "No change under go/, go.mod or go.sum since library-api $version; not built." >> "$GITHUB_STEP_SUMMARY"
+            echo "No change under go/, internal/, go.mod or go.sum since library-api $version; not built." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "go=true" >> "$GITHUB_OUTPUT"
           fi
@@ -84,6 +92,7 @@ jobs:
 
   artifact:
     name: Images
+    if: ${{ !inputs.proven }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
