@@ -229,7 +229,7 @@ func onTopic(topicID string) target {
 func (s *chainStore) write(ctx context.Context, to target, op, callerID string, record proto.Message) error {
 	args, err := wire.EncodeWrite(callerID, record)
 	if err != nil {
-		return failure(op, err)
+		return local(op, err)
 	}
 	return s.submit(ctx, to, op, args)
 }
@@ -259,7 +259,7 @@ func (s *chainStore) authorizedWrite(ctx context.Context, to target, op, callerI
 func (s *chainStore) authorize(ctx context.Context, op, callerID string, record signed) error {
 	digest, err := ledger.Digest(record)
 	if err != nil {
-		return failure(op, err)
+		return local(op, err)
 	}
 	args := wire.EncodeStrings(callerID, record.GetUserSignature().GetKeyId(), digest)
 	if _, err := s.contract(channels.Users).Submit(ctx, wire.AuthorizeWrite, args); err != nil {
@@ -275,7 +275,7 @@ func (s *chainStore) authorize(ctx context.Context, op, callerID string, record 
 func (s *chainStore) unsigned(ctx context.Context, to target, op string, record proto.Message) error {
 	args, err := wire.EncodeUnsigned(record)
 	if err != nil {
-		return failure(op, err)
+		return local(op, err)
 	}
 	return s.submit(ctx, to, op, args)
 }
@@ -301,11 +301,15 @@ func (s *chainStore) evaluate(ctx context.Context, to target, op string, args ..
 	return out, nil
 }
 
+// failure classifies err through the gateway's driver table, with a topic's
+// missing channel as one more entry, naming missing.
 func (to target) failure(missing store.Kind, op string, err error) error {
-	if to.topic && missingChannel(err) {
-		return store.Errf(missing, op, err)
-	}
-	return failure(op, err)
+	return store.Wrap(op, err, func(err error) store.Kind {
+		if to.topic && missingChannel(err) {
+			return missing
+		}
+		return classify(err)
+	})
 }
 
 func getRecord[R proto.Message](ctx context.Context, s *chainStore, to target, op string, args ...string) (R, error) {
@@ -316,7 +320,7 @@ func getRecord[R proto.Message](ctx context.Context, s *chainStore, to target, o
 	}
 	rec, err := wire.DecodeRecord[R](out)
 	if err != nil {
-		return zero, failure(op, err)
+		return zero, local(op, err)
 	}
 	return rec, nil
 }
@@ -328,16 +332,20 @@ func listRecords[R proto.Message](ctx context.Context, s *chainStore, to target,
 	}
 	recs, err := wire.DecodeRecords[R](out)
 	if err != nil {
-		return nil, failure(op, err)
+		return nil, local(op, err)
 	}
 	return recs, nil
 }
 
-func failure(op string, err error) error {
-	if kind := classify(err); kind != "" {
-		return store.Errf(kind, op, err)
-	}
+// local is a failure to encode a request or decode a reply, which no peer
+// caused: it carries no Kind, and the server answers it as an internal error.
+func local(op string, err error) error {
 	return fmt.Errorf("%s: %w", op, err)
+}
+
+// failure classifies an error the peer or its transport returned.
+func failure(op string, err error) error {
+	return store.Wrap(op, err, classify)
 }
 
 // unsignedPapers is the chain store's papers, which take no caller; they sit

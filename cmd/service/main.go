@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/metacensus/library-api/go/auth"
+	"github.com/metacensus/library-api/go/kit"
 	"github.com/metacensus/library-api/go/service"
 	"github.com/metacensus/library-api/go/signing"
 	"github.com/metacensus/library-api/go/store"
@@ -20,7 +21,7 @@ import (
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger := kit.NewLogger(os.Stdout)
 	if err := run(logger); err != nil {
 		logger.Error("service stopped", slog.String("error", err.Error()))
 		os.Exit(1)
@@ -46,7 +47,12 @@ func run(logger *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	return service.New(serviceConfig(st, unsigned, cfg, time.Now)).Serve(ctx, cfg.Port, logger)
+	return serve(ctx, cfg, st, unsigned, logger)
+}
+
+// serve answers the API on cfg.Port, ready while st reaches its gateway.
+func serve(ctx context.Context, cfg config.Service, st store.Store, unsigned store.Unsigned, logger *slog.Logger) error {
+	return service.New(serviceConfig(st, unsigned, cfg, time.Now)).Serve(ctx, cfg.Port, logger, gateway.Ready(st))
 }
 
 // serviceConfig takes the unsigned store apart from the store, so the

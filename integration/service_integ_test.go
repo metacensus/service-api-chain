@@ -8,8 +8,6 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"io"
-	"log"
 	"net/http"
 	"os"
 	"testing"
@@ -20,6 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/metacensus/library-api/go/contract"
+	"github.com/metacensus/library-api/go/kit"
 	v1 "github.com/metacensus/library-api/go/metacensus/v1"
 	"github.com/metacensus/library-api/go/server/routes"
 	"github.com/metacensus/library-api/go/signing"
@@ -61,7 +60,7 @@ func start(t *testing.T, ctx context.Context, req testcontainers.ContainerReques
 		t.Cleanup(func() {
 			if t.Failed() {
 				if logs, err := container.Logs(context.Background()); err == nil {
-					body, _ := io.ReadAll(logs)
+					body, _ := kit.ReadAll(logs, 1<<20)
 					t.Logf("container logs (%s):\n%s", req.Image, body)
 				}
 			}
@@ -257,12 +256,12 @@ func (c *client) send(method, path, token string, body []byte) (int, []byte) {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := kit.NewClient(30 * time.Second).Do(req)
 	if err != nil {
 		c.t.Fatalf("%s %s: %v", method, path, err)
 	}
 	defer resp.Body.Close()
-	out, err := io.ReadAll(resp.Body)
+	out, err := kit.ReadAll(resp.Body, 1<<24)
 	if err != nil {
 		c.t.Fatalf("read %s %s: %v", method, path, err)
 	}
@@ -297,13 +296,13 @@ func TestMain(m *testing.M) {
 func run(m *testing.M) int {
 	for _, env := range []string{"SERVICE_IMAGE", "CHAINCODE_IMAGE"} {
 		if os.Getenv(env) == "" {
-			log.Printf("%s unset; run make test-artifact", env)
+			fmt.Fprintf(os.Stderr, "%s unset; run make test-artifact\n", env)
 			return 1
 		}
 	}
 	f, err := fabrictest.Start(context.Background())
 	if err != nil {
-		log.Printf("start Fabric: %v", err)
+		fmt.Fprintf(os.Stderr, "start Fabric: %v\n", err)
 		return 1
 	}
 	microfab = f

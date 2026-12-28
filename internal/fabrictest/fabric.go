@@ -8,8 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -21,6 +19,7 @@ import (
 	fabcc "github.com/hyperledger/fabric-admin-sdk/pkg/chaincode"
 	"github.com/hyperledger/fabric-admin-sdk/pkg/identity"
 	"github.com/hyperledger/fabric-config/configtx"
+	"github.com/metacensus/library-api/go/kit"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/network"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -154,7 +153,13 @@ func start(ctx context.Context, hostPorts []int) (*Fab, error) {
 }
 
 func (f *Fab) fetchAdmin(addr string) error {
-	resp, err := http.Get("http://" + addr + "/ak/api/v1/components")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/ak/api/v1/components", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := kit.NewClient(30 * time.Second).Do(req)
 	if err != nil {
 		return err
 	}
@@ -266,8 +271,8 @@ func (f *Fab) DumpLogs(ctx context.Context) {
 		return
 	}
 	if logs, err := f.container.Logs(ctx); err == nil {
-		body, _ := io.ReadAll(logs)
-		log.Printf("microfab logs:\n%s", body)
+		body, _ := kit.ReadAll(logs, 1<<20)
+		fmt.Fprintf(os.Stderr, "microfab logs:\n%s\n", body)
 	}
 }
 
