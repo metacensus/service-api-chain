@@ -96,6 +96,7 @@ func TestStore_Conformance(t *testing.T) {
 	storetest.Run(t, storetest.Harness{
 		Open:                      func(t *testing.T) store.Store { return perTopic },
 		Unsigned:                  func(t *testing.T) store.Unsigned { return perTopicUnsigned },
+		Parallel:                  true,
 		Signatures:                storetest.Hard,
 		RefusesForeignTopicAuthor: true,
 	})
