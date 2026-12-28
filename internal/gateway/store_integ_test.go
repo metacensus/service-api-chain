@@ -5,7 +5,6 @@ package gateway_test
 import (
 	"context"
 	"fmt"
-	"log"
 	"net"
 	"os"
 	"strconv"
@@ -44,14 +43,14 @@ func run(m *testing.M) int {
 	// The port is chosen first: the container is told which host port to reach.
 	lis, err := net.Listen("tcp", ":0")
 	if err != nil {
-		log.Printf("listen for the chaincode server: %v", err)
+		fmt.Fprintf(os.Stderr, "listen for the chaincode server: %v\n", err)
 		return 1
 	}
 	port := lis.Addr().(*net.TCPAddr).Port
 
 	f, err := fabrictest.Start(ctx, port)
 	if err != nil {
-		log.Printf("start Fabric: %v", err)
+		fmt.Fprintf(os.Stderr, "start Fabric: %v\n", err)
 		return 1
 	}
 
@@ -59,13 +58,13 @@ func run(m *testing.M) int {
 	defer srv.Stop()
 	name, pkgID, err := deployInProcess(ctx, f, srv, lis, port)
 	if err != nil {
-		log.Printf("deploy: %v", err)
+		fmt.Fprintf(os.Stderr, "deploy: %v\n", err)
 		f.Close(ctx)
 		return 1
 	}
 	st, unsigned, closeStore, err := gateway.Connect(f.Options(name), f.Provisioner(name, pkgID))
 	if err != nil {
-		log.Printf("connect: %v", err)
+		fmt.Fprintf(os.Stderr, "connect: %v\n", err)
 		f.Close(ctx)
 		return 1
 	}
