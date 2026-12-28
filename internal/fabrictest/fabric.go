@@ -98,7 +98,7 @@ func start(ctx context.Context, hostPorts []int) (*Fab, error) {
 
 	f.container, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
-			Image:           "ghcr.io/hyperledger-labs/microfab:latest",
+			Image:           "ghcr.io/hyperledger-labs/microfab:0.0.21@sha256:3e014755c2723b56087fd3cb2296d01b10d4f669e5f84a8907d8958c58384877",
 			ExposedPorts:    []string{microfabPort, peerPort, ordererPort},
 			Env:             map[string]string{"MICROFAB_CONFIG": microfabConfig()},
 			Networks:        []string{nw.Name},
