@@ -35,8 +35,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      # Its own step, so a registry failure isn't read as a test timeout; uncached because the tag floats.
-      - run: docker pull ghcr.io/hyperledger-labs/microfab:latest
+      # Its own step, so a registry failure isn't read as a test timeout; the image is the one internal/fabrictest starts.
+      - run: docker pull ghcr.io/hyperledger-labs/microfab:0.0.21@sha256:3e014755c2723b56087fd3cb2296d01b10d4f669e5f84a8907d8958c58384877
       - run: make test-integration
 
   # Beside the jobs above, not instead of them: those build at the library-api version
@@ -80,9 +80,9 @@ jobs:
         run: |
           go mod edit -replace "github.com/metacensus/library-api=$GITHUB_WORKSPACE/.library-api"
           echo "Built against metacensus/library-api@$(git -C .library-api rev-parse HEAD)." >> "$GITHUB_STEP_SUMMARY"
-      # Its own step, so a registry failure isn't read as a test timeout; uncached because the tag floats.
+      # Its own step, so a registry failure isn't read as a test timeout; the image is the one internal/fabrictest starts.
       - if: steps.changed.outputs.go == 'true'
-        run: docker pull ghcr.io/hyperledger-labs/microfab:latest
+        run: docker pull ghcr.io/hyperledger-labs/microfab:0.0.21@sha256:3e014755c2723b56087fd3cb2296d01b10d4f669e5f84a8907d8958c58384877
       # -mod=mod records go.sum entries for anything library-api's main requires.
       - if: steps.changed.outputs.go == 'true'
         run: make api-check
@@ -121,5 +121,5 @@ jobs:
           platforms: linux/amd64
           cache-from: type=gha,scope=chaincode
           cache-to: type=gha,scope=chaincode,mode=max
-      - run: docker pull ghcr.io/hyperledger-labs/microfab:latest
+      - run: docker pull ghcr.io/hyperledger-labs/microfab:0.0.21@sha256:3e014755c2723b56087fd3cb2296d01b10d4f669e5f84a8907d8958c58384877
       - run: make test-artifact SERVICE_IMAGE=metacensus/service-api-chain:ci CHAINCODE_IMAGE=metacensus/service-api-chain-chaincode:ci
