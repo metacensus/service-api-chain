@@ -1,6 +1,6 @@
 name: Main
 
-# A merge was built and tested in the merge queue, so main is built again only weekly,
+# A merge was tested before it merged, so main is built again only weekly,
 # with no change to blame: a base image, a toolchain patch or a Microfab release can
 # break what passed last week.
 on:

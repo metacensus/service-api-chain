@@ -3,8 +3,8 @@ name: Pull request
 on:
   pull_request:
     branches: [main]
-  # The merge queue reruns everything, and the job against library-api's main, against main
-  # as it stands at merge time.
+  # The merge queue runs the job against library-api's main at merge time, and reruns the rest
+  # unless a green pull request run already held this tree.
   merge_group:
 
 concurrency:
@@ -15,8 +15,21 @@ permissions:
   contents: read
 
 jobs:
+  # A merge-queue run whose tree a green pull request run already held skips the build's tests.
+  tree:
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    uses: metacensus/skills/.github/workflows/tree-passed.yml@091764f8b2389a5ef5ddd243b317960278cfe7c1 # main
+    with:
+      workflow: pull_request.yml
+
   build:
+    needs: tree
     uses: ./.github/workflows/build.yml
+    with:
+      proven: ${{ needs.tree.outputs.passed == 'true' }}
 
   pull-request:
     name: Pull request success
