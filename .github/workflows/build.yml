@@ -49,17 +49,35 @@ jobs:
           ref: main
           # Dot-prefixed, so ./... patterns skip it.
           path: .library-api
+          # The change check below reads the tag go.mod requires.
+          fetch-depth: 0
+      # A library-api main whose Go module equals the release go.mod requires is what the jobs
+      # above built against. The skip is per step, so the job reports success.
+      - name: Check whether library-api's Go module changed
+        id: changed
+        run: |
+          version=$(sed -n 's|^[[:space:]]*github.com/metacensus/library-api[[:space:]]\{1,\}\(v[^[:space:]]*\).*|\1|p' go.mod)
+          if git -C .library-api diff --quiet "$version" HEAD -- go go.mod go.sum; then
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            echo "No change under go/, go.mod or go.sum since library-api $version; not built." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.changed.outputs.go == 'true'
         with:
           go-version-file: go.mod
       - name: Replace library-api with its main
+        if: steps.changed.outputs.go == 'true'
         run: |
           go mod edit -replace "github.com/metacensus/library-api=$GITHUB_WORKSPACE/.library-api"
           echo "Built against metacensus/library-api@$(git -C .library-api rev-parse HEAD)." >> "$GITHUB_STEP_SUMMARY"
       # Its own step, so a registry failure isn't read as a test timeout; uncached because the tag floats.
-      - run: docker pull ghcr.io/hyperledger-labs/microfab:latest
+      - if: steps.changed.outputs.go == 'true'
+        run: docker pull ghcr.io/hyperledger-labs/microfab:latest
       # -mod=mod records go.sum entries for anything library-api's main requires.
-      - run: make api-check
+      - if: steps.changed.outputs.go == 'true'
+        run: make api-check
         env:
           GOWORK: "off"
           GOFLAGS: -mod=mod

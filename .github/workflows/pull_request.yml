@@ -15,16 +15,31 @@ permissions:
   contents: read
 
 jobs:
+  # A merge-queue run whose tree a green pull request run already held skips the build.
+  tree:
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    uses: metacensus/skills/.github/workflows/tree-passed.yml@091764f8b2389a5ef5ddd243b317960278cfe7c1 # main
+    with:
+      workflow: pull_request.yml
+
   build:
+    needs: tree
+    if: needs.tree.outputs.passed != 'true'
     uses: ./.github/workflows/build.yml
 
   pull-request:
     name: Pull request success
-    needs: build
+    needs: [tree, build]
     # A skipped required check reads as passing, so this runs and fails instead.
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      BUILD: ${{ needs.build.result }}
+      PASSED: ${{ needs.tree.outputs.passed }}
     steps:
-      - if: needs.build.result != 'success'
-        run: exit 1
+      # A skipped build counts only when a green pull request run held this tree.
+      - run: '[ "$BUILD" = success ] || { [ "$BUILD" = skipped ] && [ "$PASSED" = true ]; }'
