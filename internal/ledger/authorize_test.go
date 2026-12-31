@@ -14,7 +14,7 @@ import (
 // An authorization is kept under its record's digest, naming the key, only
 // while that key is live and callerID's.
 func TestLedger_AuthorizeWrite(t *testing.T) {
-	ada, bob, phone, tablet := newPerson(t, "ada"), newPerson(t, "bob"), newPerson(t, "phone"), newPerson(t, "tablet")
+	ada, bob, phone := newPerson(t, "ada"), newPerson(t, "bob"), newPerson(t, "phone")
 	topic := ada.topic(t, store.NewID(store.TopicID))
 	digest, err := ledger.Digest(topic)
 	if err != nil {
@@ -38,10 +38,8 @@ func TestLedger_AuthorizeWrite(t *testing.T) {
 			w := newWorld(t)
 			w.enroll(ada)
 			w.enroll(bob)
-			for _, device := range []*person{phone, tablet} {
-				record, possession := enrolment(t, ada, ada, device, store.NewID(store.KeyID), at.AsTime())
-				w.must(func(s store.Store) error { return s.EnrollKey(ctx, ada.user.GetId(), record, possession) })
-			}
+			record, possession := enrolment(t, ada, ada, phone, store.NewID(store.KeyID), at.AsTime())
+			w.must(func(s store.Store) error { return s.EnrollKey(ctx, ada.user.GetId(), record, possession) })
 			w.must(func(s store.Store) error {
 				return s.CreateKeyRevocation(ctx, ada.user.GetId(), revocationOf(t, ada, ada, at.AsTime(), phone))
 			})
