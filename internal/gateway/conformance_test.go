@@ -120,7 +120,6 @@ func TestConformance(t *testing.T) {
 		},
 		Signatures:                storetest.Hard,
 		RefusesForeignTopicAuthor: true,
-		OneKeyFloor:               true,
 	})
 	storetest.RunUnsigned(t, storetest.UnsignedHarness{
 		Open: func(t *testing.T) store.Unsigned {
