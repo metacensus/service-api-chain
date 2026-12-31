@@ -11,6 +11,7 @@ package keyrequests
 
 import (
 	"context"
+	"crypto/subtle"
 	"slices"
 	"sync"
 	"time"
@@ -27,29 +28,31 @@ type Store struct {
 	policy signing.Policy
 
 	mu       sync.Mutex
-	requests map[string]*request
+	requests map[string]*entry
 }
 
-// request is a stored key request and whether its session was taken.
-type request struct {
-	request *v1.KeyRequest
-	spent   bool
+// entry is a stored key request, the verifier of the session it was created
+// for, and whether that session was taken.
+type entry struct {
+	request  *v1.KeyRequest
+	verifier string
+	spent    bool
 }
 
 // New returns an empty Store. now is the clock a request's expiry is read
 // against, the service's own; policy is what a possession must satisfy, the
 // ledger's for users.
 func New(now func() time.Time, policy signing.Policy) *Store {
-	return &Store{now: now, policy: policy, requests: map[string]*request{}}
+	return &Store{now: now, policy: policy, requests: map[string]*entry{}}
 }
 
 // live is the request with the id, unless it has expired. The caller holds mu.
-func (s *Store) live(id string) (*request, bool) {
-	r, ok := s.requests[id]
-	if !ok || !s.now().Before(r.request.GetExpires().AsTime()) {
+func (s *Store) live(id string) (*entry, bool) {
+	e, ok := s.requests[id]
+	if !ok || !s.now().Before(e.request.GetExpires().AsTime()) {
 		return nil, false
 	}
-	return r, true
+	return e, true
 }
 
 func (s *Store) CreateKeyRequest(_ context.Context, create store.KeyRequestCreate) error {
@@ -70,31 +73,34 @@ func (s *Store) CreateKeyRequest(_ context.Context, create store.KeyRequestCreat
 	if err := store.Timely(&v1.Signature{Time: req.GetPossession().GetTime()}, req.GetRecorded()); err != nil {
 		return err
 	}
-	s.requests[req.GetId()] = &request{request: clone(req)}
+	s.requests[req.GetId()] = &entry{request: clone(req), verifier: create.SessionVerifier}
 	return nil
 }
 
 func (s *Store) GetKeyRequest(_ context.Context, id string) (*v1.KeyRequest, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, ok := s.live(id)
+	e, ok := s.live(id)
 	if !ok {
 		return nil, store.NotFound
 	}
-	return clone(r.request), nil
+	return clone(e.request), nil
 }
 
 func (s *Store) SpendKeyRequest(_ context.Context, spend store.KeyRequestSpend) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, ok := s.live(spend.ID)
+	e, ok := s.live(spend.ID)
 	if !ok {
 		return store.NotFound
 	}
-	if r.spent {
+	if subtle.ConstantTimeCompare([]byte(spend.SessionVerifier), []byte(e.verifier)) != 1 {
+		return store.Unauthenticated
+	}
+	if e.spent {
 		return store.AlreadyExists
 	}
-	r.spent = true
+	e.spent = true
 	return nil
 }
 
@@ -104,11 +110,11 @@ func (s *Store) KeyRequestHoldsKey(_ context.Context, keyIDs []string) (bool, er
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id := range s.requests {
-		r, ok := s.live(id)
+		e, ok := s.live(id)
 		if !ok {
 			continue
 		}
-		pub, err := signing.DecodePublicKey(r.request.GetPublicKey())
+		pub, err := signing.DecodePublicKey(e.request.GetPublicKey())
 		if err != nil {
 			continue
 		}
