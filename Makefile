@@ -1,4 +1,4 @@
-.PHONY: build test test-race test-integration test-artifact \
+.PHONY: build test test-race test-integration test-artifact image-user-check \
 	fmt fmt-check vet tidy-check golangci lint check docker-build docker-build-chaincode \
 	api-check shared release-guard
 
@@ -59,6 +59,18 @@ test-artifact: $(if $(SERVICE_IMAGE),,docker-build docker-build-chaincode)
 	SERVICE_IMAGE=$(or $(SERVICE_IMAGE),$(IMAGE):$(IMAGE_TAG)) CHAINCODE_IMAGE=$(or $(CHAINCODE_IMAGE),$(CHAINCODE):$(IMAGE_TAG)) \
 		go test -tags=artifact -count=1 -timeout 15m ./integration/...
 
+## image-user-check — fail unless each image runs as a user other than root (needs Docker; SERVICE_IMAGE and CHAINCODE_IMAGE, full refs, skip the build)
+image-user-check: $(if $(SERVICE_IMAGE),,docker-build docker-build-chaincode)
+	@set -e; failed=0; \
+	for image in $(or $(SERVICE_IMAGE),$(IMAGE):$(IMAGE_TAG)) $(or $(CHAINCODE_IMAGE),$(CHAINCODE):$(IMAGE_TAG)); do \
+		user=$$(docker image inspect --format '{{.Config.User}}' "$$image"); \
+		case $$user in \
+			'' | root | 0 | 0:* | root:*) echo "FAIL $$image: runs as root (Config.User is '$$user')" >&2; failed=1 ;; \
+			*) echo "ok   $$image: runs as $$user" ;; \
+		esac; \
+	done; \
+	exit $$failed
+
 ## api-check — what an api change can break here: build, unit tests, storetest (needs Docker)
 #
 # metacensus/library-api runs this against each api pull request, with this module's
@@ -97,8 +109,8 @@ golangci:
 ## lint — formatting, vet, module freshness and golangci-lint
 lint: fmt-check vet tidy-check golangci
 
-## check — lint, race tests, the integration suites and the artifact suite
-check: shared lint test-integration test-artifact
+## check — lint, race tests, the integration suites, the artifact suite and the image user check
+check: shared lint test-integration test-artifact image-user-check
 
 ## docker-build — build the API image for this machine's arch
 docker-build:

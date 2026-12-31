@@ -121,5 +121,6 @@ jobs:
           platforms: linux/amd64
           cache-from: type=gha,scope=chaincode
           cache-to: type=gha,scope=chaincode,mode=max
+      - run: make image-user-check SERVICE_IMAGE=metacensus/service-api-chain:ci CHAINCODE_IMAGE=metacensus/service-api-chain-chaincode:ci
       - run: docker pull ghcr.io/hyperledger-labs/microfab:0.0.21@sha256:3e014755c2723b56087fd3cb2296d01b10d4f669e5f84a8907d8958c58384877
       - run: make test-artifact SERVICE_IMAGE=metacensus/service-api-chain:ci CHAINCODE_IMAGE=metacensus/service-api-chain-chaincode:ci
