@@ -18,7 +18,8 @@ func TestStore_Conformance(t *testing.T) {
 		Open: func(*testing.T) store.KeyRequests {
 			return keyrequests.New(time.Now, signing.ParticipantPolicy(storetest.Origin))
 		},
-		Signatures: storetest.Hard,
-		Concurrent: true,
+		Signatures:      storetest.Hard,
+		Concurrent:      true,
+		SessionVerifier: true,
 	})
 }
