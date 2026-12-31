@@ -98,7 +98,6 @@ func TestStore_Conformance(t *testing.T) {
 		Parallel:                  true,
 		Signatures:                storetest.Hard,
 		RefusesForeignTopicAuthor: true,
-		OneKeyFloor:               true,
 	})
 }
 
