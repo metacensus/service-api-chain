@@ -4,3 +4,9 @@ name = "github.com/opencontainers/go-digest"
 version = "1.0.0"
 ecosystem = "Go"
 license.override = ["Apache-2.0"]
+
+# metacensus/library-api, every version: its root LICENSE is the GNU AGPLv3 with no "or later" notice, and the license index reads each new tag as UNKNOWN until it indexes it.
+[[PackageOverrides]]
+name = "github.com/metacensus/library-api"
+ecosystem = "Go"
+license.override = ["AGPL-3.0-only"]
