@@ -6,7 +6,7 @@ type Service struct {
 	Port   int
 	Fabric Fabric
 	// AllowedOrigins are the WebAuthn origins a user signature may name: the
-	// chaincode's, which the device links' possession is held to as well.
+	// chaincode's, which a key request's possession is held to as well.
 	AllowedOrigins []string
 }
 
