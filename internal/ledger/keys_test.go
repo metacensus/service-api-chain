@@ -188,7 +188,7 @@ func revocationOf(t *testing.T, owner, signer *person, recorded time.Time, keys 
 // record and its id's owner, in bytes every endorsing peer writes alike. None
 // is recorded at the zero time, which Key.Revoked reads as live.
 func TestLedger_CreateKeyRevocation(t *testing.T) {
-	ada, phone, tablet := newPerson(t, "ada"), newPerson(t, "phone"), newPerson(t, "tablet")
+	ada, phone := newPerson(t, "ada"), newPerson(t, "phone")
 	tests := []struct {
 		name     string
 		recorded time.Time
@@ -215,10 +215,8 @@ func TestLedger_CreateKeyRevocation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
 			w.enroll(ada)
-			for _, device := range []*person{phone, tablet} {
-				record, possession := enrolment(t, ada, ada, device, store.NewID(store.KeyID), at.AsTime())
-				w.must(func(s store.Store) error { return s.EnrollKey(ctx, ada.user.GetId(), record, possession) })
-			}
+			record, possession := enrolment(t, ada, ada, phone, store.NewID(store.KeyID), at.AsTime())
+			w.must(func(s store.Store) error { return s.EnrollKey(ctx, ada.user.GetId(), record, possession) })
 			revocation := revocationOf(t, ada, ada, tt.recorded, phone)
 			err := w.invoke(func(s store.Store) error {
 				return s.CreateKeyRevocation(ctx, ada.user.GetId(), revocation)

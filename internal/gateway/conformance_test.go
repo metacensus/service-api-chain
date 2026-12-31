@@ -120,6 +120,7 @@ func TestConformance(t *testing.T) {
 		},
 		Signatures:                storetest.Hard,
 		RefusesForeignTopicAuthor: true,
+		OneKeyFloor:               true,
 	})
 	storetest.RunUnsigned(t, storetest.UnsignedHarness{
 		Open: func(t *testing.T) store.Unsigned {
@@ -206,12 +207,12 @@ func TestNetwork_Authenticate(t *testing.T) {
 func TestNetwork_KeyRevocation(t *testing.T) {
 	n := newNetwork()
 	s := newStore(n.contract, n.create).(*chainStore)
-	ada, phone, tablet := fabrictest.NewPerson(t), fabrictest.NewPerson(t), fabrictest.NewPerson(t)
+	ada, phone := fabrictest.NewPerson(t), fabrictest.NewPerson(t)
 	adaID := store.NewID(store.UserID)
 	if err := createAccount(t.Context(), s, ada.User(t, storetest.Origin, adaID, "ada@example.invalid"), ada.PublicKey); err != nil {
 		t.Fatal(err)
 	}
-	enrollDevices(t, s, ada, adaID, phone, tablet)
+	enrollDevices(t, s, ada, adaID, phone)
 	if err := s.CreateKeyRevocation(t.Context(), adaID, revocationOf(t, ada, adaID, phone)); err != nil {
 		t.Fatal(err)
 	}

@@ -671,7 +671,7 @@ func (l *ledger) CreateKeyRevocation(_ context.Context, callerID string, record 
 	}
 	kept := slices.DeleteFunc(live, func(keyID string) bool { return slices.Contains(named, keyID) })
 	if len(kept) < keptLiveKeys {
-		return o.kind(store.InvalidContent, fmt.Errorf("the revocation would leave the account %d live keys, fewer than %d", len(kept), keptLiveKeys))
+		return o.kind(store.InvalidContent, errors.New("the revocation would revoke the account's last live key"))
 	}
 	if slices.ContainsFunc(bound, func(k Key) bool { return !k.live() }) {
 		return o.kind(store.AlreadyExists, errors.New("a named key is already revoked"))
@@ -733,7 +733,7 @@ func (l *ledger) AuthorizeWrite(_ context.Context, callerID, keyID, digest strin
 }
 
 // keptLiveKeys is how many live keys an account keeps through a revocation.
-const keptLiveKeys = 2
+const keptLiveKeys = 1
 
 // liveKeys is the key ids of userID's account that are not revoked: its
 // sign-up key, then each key it enrolled.
