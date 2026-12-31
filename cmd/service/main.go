@@ -16,8 +16,8 @@ import (
 	"github.com/metacensus/library-api/go/store"
 
 	"github.com/metacensus/service-api-chain/internal/config"
-	"github.com/metacensus/service-api-chain/internal/devicelinks"
 	"github.com/metacensus/service-api-chain/internal/gateway"
+	"github.com/metacensus/service-api-chain/internal/keyrequests"
 )
 
 func main() {
@@ -56,15 +56,15 @@ func serve(ctx context.Context, cfg config.Service, st store.Store, unsigned sto
 }
 
 // serviceConfig takes the unsigned store apart from the store, so the
-// publication and paper routes are served whatever st is. It holds device links in this process's memory, read against the
-// clock the service stamps with and held to the policy the chaincode holds a
-// user's signature to.
+// publication and paper routes are served whatever st is. It holds key
+// requests in this process's memory, read against the clock the service stamps
+// with and held to the policy the chaincode holds a user's signature to.
 func serviceConfig(st store.Store, unsigned store.Unsigned, cfg config.Service, now func() time.Time) service.Config {
 	return service.Config{
 		Store:       st,
 		Unsigned:    unsigned,
 		Now:         now,
-		DeviceLinks: devicelinks.New(now, signing.ParticipantPolicy(cfg.AllowedOrigins...)),
+		KeyRequests: keyrequests.New(now, signing.ParticipantPolicy(cfg.AllowedOrigins...)),
 		Sessions:    auth.NewMemorySessionsWith(auth.MemoryConfig{Now: now}),
 		Challenges:  auth.NewMemoryChallenges(auth.ChallengeConfig{Now: now}),
 		Ledger:      true,
